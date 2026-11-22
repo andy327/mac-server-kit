@@ -110,7 +110,8 @@ test_first_install_seeds_the_defaults() {
     assert_contains "$(stored 7878_api_v3_qualitydefinition)" '"title":"WEBDL-1080p","minSize":10,"maxSize":58,"preferredSize":28'
     assert_contains "$(stored 7878_api_v3_qualitydefinition)" '"title":"Bluray-1080p","minSize":10,"maxSize":58,"preferredSize":28'
     assert_contains "$(stored 7878_api_v3_qualitydefinition)" '"title":"WEBDL-480p","minSize":2,"maxSize":20,"preferredSize":8'
-    assert_contains "$(stored 8989_api_v3_qualitydefinition)" '"title":"Bluray-1080p","minSize":4,"maxSize":129.5,"preferredSize":95'
+    assert_contains "$(stored 8989_api_v3_qualitydefinition)" '"title":"Bluray-1080p","minSize":4,"maxSize":35,"preferredSize":15'
+    assert_contains "$(stored 8989_api_v3_qualitydefinition)" '"title":"WEBDL-1080p","minSize":4,"maxSize":35,"preferredSize":15'
     assert_eq '' "$(stored 8989_api_v3_releaseprofile)"
     assert_contains "$(mark sonarr)" 'seeded '
     assert_contains "$(mark radarr)" 'seeded '

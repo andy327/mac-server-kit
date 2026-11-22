@@ -19,7 +19,10 @@
 # Non-English formats apart: a format with both Language and Release Title conditions needs one
 # of each to match. TV Animation and TV Live Action prefer x265, turn away MULTi/French releases,
 # count 1080p Remux in the 1080p tier and don't upgrade, so a file that's already there is never
-# searched for again; size is left to the quality sizes. Radarr prefers x265 in every profile (+25) but still takes
+# searched for again; size is left to the quality sizes, which hold 1080p to 35 MB a minute (15
+# preferred) so an oversized 1080p release gives way to a 720p one (720p up to 60, 12 preferred;
+# Sonarr ranks quality first, so only a 1080p maximum lets a smaller 720p release win). Radarr
+# prefers x265 in every profile (+25) but still takes
 # x264 (no minimum or cutoff format score, so an x264 file isn't upgraded just for that), and its
 # sizes hold a 2-hour 1080p film to about 3.4 GB preferred and 7 GB at most.
 # removeProfiles are stock profiles the defaults drop (nothing uses them yet in a stock app).
@@ -54,15 +57,15 @@ arrq_data() {       # app -> its defaults (JSON)
 {"quality":"DVD","minSize":2,"maxSize":100,"preferredSize":95},
 {"quality":"Bluray-480p","minSize":2,"maxSize":100,"preferredSize":95},
 {"quality":"Bluray-576p","minSize":2,"maxSize":100,"preferredSize":95},
-{"quality":"HDTV-720p","minSize":3,"maxSize":125,"preferredSize":95},
-{"quality":"HDTV-1080p","minSize":4,"maxSize":125,"preferredSize":95},
+{"quality":"HDTV-720p","minSize":3,"maxSize":60,"preferredSize":12},
+{"quality":"HDTV-1080p","minSize":4,"maxSize":35,"preferredSize":15},
 {"quality":"Raw-HD","minSize":4,"maxSize":null,"preferredSize":95},
-{"quality":"WEBRip-720p","minSize":3,"maxSize":130,"preferredSize":95},
-{"quality":"WEBDL-720p","minSize":3,"maxSize":130,"preferredSize":95},
-{"quality":"Bluray-720p","minSize":4,"maxSize":130,"preferredSize":95},
-{"quality":"WEBRip-1080p","minSize":4,"maxSize":130,"preferredSize":95},
-{"quality":"WEBDL-1080p","minSize":4,"maxSize":130,"preferredSize":95},
-{"quality":"Bluray-1080p","minSize":4,"maxSize":129.5,"preferredSize":95},
+{"quality":"WEBRip-720p","minSize":3,"maxSize":60,"preferredSize":12},
+{"quality":"WEBDL-720p","minSize":3,"maxSize":60,"preferredSize":12},
+{"quality":"Bluray-720p","minSize":4,"maxSize":60,"preferredSize":12},
+{"quality":"WEBRip-1080p","minSize":4,"maxSize":35,"preferredSize":15},
+{"quality":"WEBDL-1080p","minSize":4,"maxSize":35,"preferredSize":15},
+{"quality":"Bluray-1080p","minSize":4,"maxSize":35,"preferredSize":15},
 {"quality":"Bluray-1080p Remux","minSize":34.9,"maxSize":130.5,"preferredSize":95},
 {"quality":"HDTV-2160p","minSize":35,"maxSize":199.9,"preferredSize":95},
 {"quality":"WEBRip-2160p","minSize":35,"maxSize":null,"preferredSize":95},
