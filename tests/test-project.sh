@@ -290,6 +290,10 @@ test_install_seeds_app_settings() {
     local q=$A/qbittorrent/qBittorrent/qBittorrent.conf
     assert_contains "$(cat "$q")" 'AuthSubnetWhitelist=10.9.8.1/32'
     assert_contains "$(cat "$q")" 'Session\Interface=tun0'
+    assert_contains "$(cat "$q")" 'Session\MaxActiveDownloads=20'
+    assert_contains "$(cat "$q")" 'Session\MaxActiveTorrents=25'
+    assert_contains "$(cat "$q")" 'MemoryWorkingSetLimit=256'
+    assert_not_contains "$(cat "$q")" 'DiskIOType'
     # The stored hash is the generated password's
     load_libs
     local b64 salt hash

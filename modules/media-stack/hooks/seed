@@ -31,7 +31,10 @@ arr_key() {         # app -> the API key the app really has (an existing config.
 # ---- qBittorrent: login admin plus the generated password (stored as qBittorrent's PBKDF2
 # hash). No login from the Mac itself (the Docker network's gateway, the .1 of MEDIA_SUBNET) or
 # from inside the container, which Gluetun's port-forward hook needs. Bound to the VPN's tun0.
-# Seeding stops at zero ratio (no seeding), like the reference stack.
+# Seeding stops at zero ratio (no seeding), like the reference stack. Queue limits above
+# qBittorrent's 3/5 (20 downloads, 25 torrents) with a 256 MiB working set: at 40/40 its
+# memory-mapped writes through OrbStack's file sharing stalled other containers (Homarr hung),
+# and POSIX disk I/O cut throughput about fivefold on a spinning drive, so the disk mode stays default.
 QB=$A/qbittorrent/qBittorrent
 subnet=$(answer MEDIA_SUBNET)
 gateway=${subnet%.0/24}.1
@@ -41,6 +44,9 @@ if [ ! -e "$QB/qBittorrent.conf" ]; then
     [ ${#hash} = 128 ] || die "could not hash the qBittorrent password"
     trackers='udp://tracker.opentrackr.org:1337/announce\nudp://open.stealth.si:80/announce\nudp://tracker.torrent.eu.org:451/announce\nudp://exodus.desync.com:6969/announce\nudp://open.demonii.com:1337/announce'
     seed_file "$QB/qBittorrent.conf" 600 <<EOF
+[Application]
+MemoryWorkingSetLimit=256
+
 [BitTorrent]
 Session\\AddTrackersEnabled=true
 Session\\AdditionalTrackers=$trackers
@@ -49,6 +55,8 @@ Session\\GlobalMaxRatio=0
 Session\\GlobalMaxSeedingMinutes=0
 Session\\Interface=tun0
 Session\\InterfaceName=tun0
+Session\\MaxActiveDownloads=20
+Session\\MaxActiveTorrents=25
 Session\\Preallocation=false
 Session\\TempPath=/data/Downloads/incomplete
 Session\\TempPathEnabled=true
