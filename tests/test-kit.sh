@@ -93,6 +93,36 @@ test_add_and_disable() {
     assert_eq 'MODULES=' "$(grep '^MODULES=' "$KIT_SERVER_DIR/answers.conf")"
 }
 
+test_disable_stops_the_modules_own_project() {
+    secrets_src
+    kit install --secrets "$S" >/dev/null 2>&1 || fail "install failed"
+    kit add ollama open-webui >/dev/null 2>&1 || fail "add failed"
+    local state=$FAKE_DOCKER_LOG.containers out
+    assert_contains "$(cut -d'|' -f2 "$state")" 'open-webui'
+    assert_contains "$(cut -d'|' -f1 "$state")" 'chat-tailscale'
+
+    # The plan says so and stops nothing
+    out=$(kit disable open-webui ollama --plan 2>&1) || fail "disable --plan failed: $out"
+    assert_contains "$out" 'Stop open-webui and remove its containers (open-webui chat-tailscale; no enabled module has it; its data stays)'
+    assert_contains "$(cut -d'|' -f2 "$state")" 'open-webui'
+    assert_not_contains "$(cat "$FAKE_DOCKER_LOG")" 'down'
+
+    : >"$FAKE_DOCKER_LOG"
+    out=$(kit disable open-webui ollama 2>&1) || fail "disable failed: $out"
+    assert_contains "$out" 'open-webui stopped, its containers removed (open-webui chat-tailscale)'
+    assert_contains "$(cat "$FAKE_DOCKER_LOG")" "compose -p open-webui down (in $KIT_SERVER_DIR/open-webui)"
+    assert_not_contains "$(cut -d'|' -f2 "$state")" 'open-webui'
+    assert_not_contains "$(cat "$FAKE_DOCKER_LOG")" ' -v'
+    assert_eq 1 "$(grep -c ' down ' "$FAKE_DOCKER_LOG")"         # only that project
+    [ -d "$KIT_SERVER_DIR/appdata/open-webui" ] || fail "its app data should stay"
+
+    # Nothing left to stop on the next run
+    : >"$FAKE_DOCKER_LOG"
+    out=$(kit install 2>&1) || fail "install again failed: $out"
+    assert_not_contains "$out" 'Stopping open-webui'
+    assert_not_contains "$(cat "$FAKE_DOCKER_LOG")" ' down'
+}
+
 test_add_and_disable_refusals() {
     secrets_src
     kit install --secrets "$S" >/dev/null 2>&1 || fail "install failed"

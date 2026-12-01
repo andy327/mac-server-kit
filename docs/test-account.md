@@ -243,7 +243,7 @@ Add both with `./kit add karakeep romm`. The new questions: Karakeep's Tailscale
 70. **Platforms.** Add `ps2` to `ROMM_PLATFORMS` in `~/server/answers.conf`, run `./kit install`: `new platform folders: ps2`. Taking a platform off the list leaves its folders.
 71. **Homarr.** Both tiles are green; a Statistics widget on a board (+ → Add widget → Statistics), with the Karakeep or the RomM integration, shows its numbers.
 72. **Backups and updates.** `backup-all` has `==== karakeep` and `==== romm` parts without `nothing at` warnings, and romm's has no `resources`. Delete the bookmark and `restore-karakeep` (type `restore`): it's back. The same for the game with `restore-romm`. `update-all` keeps RomM on 5.x.
-73. **Disable and add again.** `./kit disable karakeep`, then `./kit add karakeep`: the bookmarks are there, and no second admin is made.
+73. **Disable and add again.** `./kit disable karakeep --plan` lists "Stop karakeep and remove its containers"; then `./kit disable karakeep` says karakeep stopped, and `docker ps -a | grep karakeep` shows nothing. Then `./kit add karakeep`: the bookmarks are there, and no second admin is made.
 
 ### Install output
 

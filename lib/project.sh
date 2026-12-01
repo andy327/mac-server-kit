@@ -495,6 +495,41 @@ start_projects() {  # modules...
     done
 }
 
+# A disabled module's own project (PROJECT=<p> with no enabled module left in <p>): the install
+# stops it and removes its containers and network (compose down, never -v), so its app data
+# stays and ./kit add brings it back. Only the kit's own projects: a folder under ~/server with
+# the .env the kit generated, and containers Compose labelled with that project.
+stale_projects() {  # enabled modules... -> projects
+    local p out='' keep
+    keep=$(projects_of "$@")
+    # shellcheck disable=SC2086  # MODULES_ALL is a word list
+    for p in $(projects_of $MODULES_ALL); do
+        in_list "$p" "$keep" && continue
+        [ -f "$(project_dir "$p")/.env" ] || continue
+        out=$(list_add "$out" "$p")
+    done
+    printf '%s' "$out"
+}
+
+stale_containers() {  # project [ps output] -> its container names, one line
+    local ps=${2-$(dk ps -a --format "$PLAN_PS_FORMAT" 2>/dev/null)}
+    printf '%s\n' "$ps" | awk -F'|' -v p="$1" '$2 == p { printf "%s%s", s, $1; s = " " }'
+}
+
+stop_stale_projects() { # enabled modules...
+    local p names
+    for p in $(stale_projects "$@"); do
+        names=$(stale_containers "$p")
+        [ -n "$names" ] || continue
+        info "Stopping $p (no enabled module has it; its data stays)"
+        if (cd "$(project_dir "$p")" && dk compose -p "$p" down); then
+            ok "$p stopped, its containers removed ($names)"
+        else
+            warn "$p didn't stop cleanly; stop it with: cd $(tilde "$(project_dir "$p")") && docker compose down"
+        fi
+    done
+}
+
 # For a wire hook that has just written a mark an env line depends on (@kit-admin, say): the
 # project's .env again, and when it changed, up -d (Compose recreates only the services whose
 # settings changed). 1 when the restart failed (it warns).

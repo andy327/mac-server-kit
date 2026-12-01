@@ -508,13 +508,17 @@ NET
 }
 
 plan_start() {      # modules...
-    local p live new files f entry cfg hashes svc hash cname row rproj rhash rimg reason pull port holder same orphan ver net changed
+    local p live new files f entry cfg hashes svc hash cname row rproj rhash rimg reason pull port holder same orphan ver net changed names
     if ! dk info >/dev/null 2>&1; then
         plan_cant "Docker isn't answering, so the plan can't compare containers"
         return 0
     fi
     dk ps -a --format "$PLAN_PS_FORMAT" >"$PLAN_DIR/containers" 2>/dev/null || : >"$PLAN_DIR/containers"
     plan_native_in_docker "$@"
+    for p in $(stale_projects "$@"); do
+        names=$(stale_containers "$p" "$(cat "$PLAN_DIR/containers")")
+        [ -z "$names" ] || plan_add "Stop $p and remove its containers ($names; no enabled module has it; its data stays)"
+    done
     for p in $(projects_of "$@"); do
         live=$(project_dir "$p")
         new=$PLAN_DIR/root$live

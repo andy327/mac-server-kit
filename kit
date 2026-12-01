@@ -162,6 +162,7 @@ cmd_install() {
     if in_plan; then
         plan_start $ENABLED
     else
+        stop_stale_projects $ENABLED
         start_projects $ENABLED
         tailnet_read
     fi
