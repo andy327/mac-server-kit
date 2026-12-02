@@ -410,6 +410,69 @@ arr_login Sonarr "$SONARR/api/v3" "$SK"
 arr_login Radarr "$RADARR/api/v3" "$RK"
 arr_login Prowlarr "$PROWLARR/api/v1" "$PK"
 
+# ---- Subtitles for anime: their releases carry styled ASS subtitles, which players that can't draw
+# them (Coax, for one) make Plex transcode, and which lose their placement or vanish on the way.
+# On a Bazarr with no language profiles yet, once: Sonarr's auto tagging puts an anime tag on
+# every series of type Anime (as it's added, and on its refreshes), Bazarr's English profile
+# carries that tag, so tag-based profile selection gives it to those series on each Sonarr sync;
+# Bazarr ignores embedded ASS tracks when it counts what a file has, and its Embedded Subtitles
+# provider saves the file's own English track next to it as SRT. Other series get no profile, so
+# Wanted holds only anime. kit-subtitles in Bazarr's app data says that's decided (seeded, or
+# kept: it had its own profiles). Checked against Bazarr 1.6.2 and Sonarr 4.0.20.
+BAZARR=http://127.0.0.1:6767
+BK=$(awk '/^auth:/ { a = 1; next } /^[^ ]/ { a = 0 } a && /^  apikey:/ { v = $2; gsub(/'\''/, "", v); print v; exit }' \
+    "$A/bazarr/config/config.yaml" 2>/dev/null)
+bazarr_subtitles_seed() {
+    local mark=$A/bazarr/kit-subtitles tag profile why='no API key in its config.yaml'
+    if [ -f "$mark" ]; then
+        note "Bazarr: languages ($(head -n 1 "$mark"))"
+        return 0
+    fi
+    API_STATUS=''
+    if [ -z "$BK" ] || ! api_call GET "$BAZARR/api/system/languages/profiles" "$BK"; then
+        if in_plan && [ "$API_STATUS" = 000 ]; then
+            plan_cant "Bazarr: languages: the app isn't answering yet (the install sets up English subtitles for anime after the start if it has no language profiles)"
+        else
+            [ -z "$API_STATUS" ] || why=$(api_error)
+            warn "Bazarr: couldn't read its language profiles ($why); the next ./kit install tries again"
+            WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+        fi
+        return 0
+    fi
+    if [ "$(printf '%s' "$API_BODY" | json_flat)" != '[]' ]; then
+        note "Bazarr: keeping its own language profiles"
+        mark_write "$mark" "kept (it had its own language profiles)"
+        return 0
+    fi
+    api_ensure "Sonarr: tag anime" "$SONARR/api/v3/tag" "$SK" '"label":"anime"' '{"label":"anime"}' || return 0
+    if ! in_plan; then
+        api_call GET "$SONARR/api/v3/tag" "$SK" && tag=$(api_id_of label anime)
+        if [ -z "${tag:-}" ]; then
+            warn "Sonarr: couldn't read the anime tag's id ($(api_error)); the next ./kit install tries again"
+            WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+            return 0
+        fi
+        # SeriesTypeSpecification's value: 0 Standard, 1 Daily, 2 Anime
+        api_ensure "Sonarr: auto tagging puts the anime tag on anime series" "$SONARR/api/v3/autotagging" "$SK" \
+            '"name":"Anime"' "{\"name\":\"Anime\",\"removeTagsAutomatically\":true,\"tags\":[$tag],\"specifications\":[{\"name\":\"Series type is Anime\",\"implementation\":\"SeriesTypeSpecification\",\"negate\":false,\"required\":true,\"fields\":[{\"name\":\"value\",\"value\":2}]}]}" \
+            || return 0
+    else
+        ok "Sonarr: auto tagging puts the anime tag on anime series"
+    fi
+    # hi False: subtitles not marked hearing-impaired; originalFormat false: saved as SRT
+    profile='[{"profileId":1,"name":"English","cutoff":null,"items":[{"id":1,"language":"en","audio_exclude":"False","audio_only_include":"False","hi":"False","forced":"False"}],"mustContain":[],"mustNotContain":[],"originalFormat":false,"tag":"anime"}]'
+    if api_form POST "$BAZARR/api/system/settings" "$BK" languages-enabled=en "languages-profiles=$profile" \
+        settings-general-serie_tag_enabled=true settings-general-ignore_ass_subs=true \
+        settings-general-enabled_providers=embeddedsubtitles; then
+        ok "Bazarr: English profile for anime series (their own English track, saved as SRT)"
+        mark_write "$mark" "seeded $(date '+%Y-%m-%d')"
+    else
+        warn "Bazarr: couldn't set up English subtitles for anime ($(api_error)); the next ./kit install tries again"
+        WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+    fi
+}
+bazarr_subtitles_seed
+
 # ---- Seerr: once someone has signed in (its API refuses its own key before that), connect it
 # to Sonarr and Radarr: their first quality profile and the library folders. Before sign-in this
 # only says so; the next ./kit install does it.
@@ -481,8 +544,6 @@ tile_href() {       # port local-port -> the address a tile opens
     u=$(ts_url media "$1")
     printf '%s' "${u:-http://localhost:$2}"
 }
-BK=$(awk '/^auth:/ { a = 1; next } /^[^ ]/ { a = 0 } a && /^  apikey:/ { v = $2; gsub(/'\''/, "", v); print v; exit }' \
-    "$A/bazarr/config/config.yaml" 2>/dev/null)
 if homarr_prepare; then
     seerr_kind='' seerr_secret=''
     [ "$SEERR_READY" = no ] || { seerr_kind=seerr; seerr_secret=$(homarr_secret apiKey "$SEERRK"); }

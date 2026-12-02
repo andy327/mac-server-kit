@@ -15,18 +15,34 @@ API_JAR=''          # a cookie file to send and update, when set (Homarr's sign-
 API_TIMEOUT=30      # seconds a call may take (longer for one the app checks against a slow site)
 
 api_call() {        # method url api-key [json] -> 0 on a 2xx answer; sets API_STATUS and API_BODY
-    local out opts
+    if [ $# -lt 4 ]; then
+        api_send "$1" "$2" "$3"
+    else
+        api_send "$1" "$2" "$3" -H 'Content-Type: application/json' --data "$4"
+    fi
+}
+
+# As api_call, with the values sent as a form, each one URL-encoded (Bazarr's settings take a form)
+api_form() {        # method url api-key name=value... -> 0 on a 2xx answer
+    local m=$1 u=$2 k=$3 p opts=()
+    shift 3
+    for p in "$@"; do opts+=(--data-urlencode "$p"); done
+    api_send "$m" "$u" "$k" ${opts[@]+"${opts[@]}"}
+}
+
+api_send() {        # method url api-key [curl options for the body...]
+    local out opts m=$1 u=$2 k=$3
+    shift 3
     # A plan sends only GETs: any other call is answered here as if it worked, with an empty
     # body, and the caller's ✓ line says what the install would do
-    if in_plan && [ "$1" != GET ]; then
+    if in_plan && [ "$m" != GET ]; then
         API_STATUS=200 API_BODY=''
-        plan_record api "$1 $2"
+        plan_record api "$m $u"
         return 0
     fi
-    opts=(-sS --max-time "$API_TIMEOUT" -X "$1" -H "$API_KEY_HEADER: $3" -w '\n%{http_code}')
+    opts=(-sS --max-time "$API_TIMEOUT" -X "$m" -H "$API_KEY_HEADER: $k" -w '\n%{http_code}')
     [ -z "$API_JAR" ] || opts+=(-b "$API_JAR" -c "$API_JAR")
-    [ $# -lt 4 ] || opts+=(-H 'Content-Type: application/json' --data "$4")
-    out=$(kcurl "${opts[@]}" "$2" 2>&1)
+    out=$(kcurl "${opts[@]}" "$@" "$u" 2>&1)
     API_STATUS=${out##*$'\n'}
     API_BODY=${out%$'\n'*}
     case "$API_STATUS" in [0-9][0-9][0-9]) ;; *) API_STATUS=000; API_BODY=$out ;; esac

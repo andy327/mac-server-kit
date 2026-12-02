@@ -257,6 +257,22 @@ case "$url" in *:3050/*)
     esac ;;
 esac
 
+# Bazarr (port 6767): its language profiles (bazarr-profiles, else none) and its settings form,
+# whose fields go into bazarr-settings as sent. FAKE_BAZARR_PROFILES=1: it has its own profile.
+case "$url" in *:6767/*)
+    bp=$dir/bazarr-profiles
+    [ "${FAKE_BAZARR_PROFILES:-0}" = 1 ] && [ ! -f "$bp" ] && echo '[{"profileId":1,"name":"Mine","items":[]}]' >"$bp"
+    case "$method $path" in
+        'GET /api/system/languages/profiles') [ -f "$bp" ] && answer 200 "$(cat "$bp")"; answer 200 '[]' ;;
+        'POST /api/system/settings')
+            printf '%s\n' "$data" >>"$dir/bazarr-settings"
+            case "$data" in *languages-profiles=*)
+                printf '%s' "$data" | sed -n 's/.*languages-profiles=\(\[.*\]\).*/\1/p' >"$bp" ;;
+            esac
+            answer 204 '' ;;
+    esac ;;
+esac
+
 case "$path" in
     /library/sections)
         libs=''
