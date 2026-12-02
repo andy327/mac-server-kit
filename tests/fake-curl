@@ -90,6 +90,21 @@ case "$url" in
         printf '%064d  ./ollama-linux-amd64.tar.zst\n%s  ./ollama-darwin.tgz\n%064d  ./Ollama.dmg\n' 1 "$sum" 2
         exit 0 ;;
     https://github.com/ollama/ollama/releases/download/*/ollama-darwin.tgz) cp "$dir/ollama.tgz" "$out"; exit 0 ;;
+    # VueTorrent's latest release from GitHub's API (FAKE_VUETORRENT_RELEASE, default 2.37.0) with
+    # the digest GitHub gives (FAKE_VUETORRENT_BAD_SUM=1 makes it wrong), and vuetorrent.zip, a
+    # real zip of a vuetorrent folder with its version.txt and public/index.html
+    https://api.github.com/repos/VueTorrent/VueTorrent/releases/latest)
+        v=${FAKE_VUETORRENT_RELEASE:-2.37.0}
+        rm -rf "$dir/vtzip" "$dir/vuetorrent.zip" && mkdir -p "$dir/vtzip/vuetorrent/public"
+        echo "$v" >"$dir/vtzip/vuetorrent/version.txt"
+        echo "<title>VueTorrent $v</title>" >"$dir/vtzip/vuetorrent/public/index.html"
+        (cd "$dir/vtzip" && ditto -c -k --keepParent vuetorrent "$dir/vuetorrent.zip")
+        sum=$(shasum -a 256 "$dir/vuetorrent.zip" | cut -d' ' -f1)
+        [ "${FAKE_VUETORRENT_BAD_SUM:-0}" = 1 ] && sum=$(printf '%064d' 0)
+        printf '{"tag_name":"v%s","name":"v%s","assets":[{"name":"vuetorrent.zip","label":null,"uploader":{"login":"x"},"size":100,"digest":"sha256:%s","browser_download_url":"https://github.com/VueTorrent/VueTorrent/releases/download/v%s/vuetorrent.zip"}]}' \
+            "$v" "$v" "$sum" "$v"
+        exit 0 ;;
+    https://github.com/VueTorrent/VueTorrent/releases/download/*/vuetorrent.zip) cp "$dir/vuetorrent.zip" "$out"; exit 0 ;;
     https://astral.sh/uv/install.sh)
         cat <<'UV'
 mkdir -p "$HOME/.local/bin"
@@ -462,7 +477,23 @@ case "$url" in *:8080/api/v2/*)
             if [ "${FAKE_QB_NO_BYPASS:-0}" = 1 ] && [ ! -f "$dir/qb-signed-in" ]; then answer 403 Forbidden; fi
             answer 200 "$(cat "$qp")" ;;
         'POST /api/v2/app/setPreferences')
-            printf '%s' "$data" | sed 's/^json=//; s/%2F/\//g; s/%22/"/g; s/%7B/{/g; s/%7D/}/g; s/%3A/:/g; s/%2C/,/g' >"$qp"
+            # The keys sent replace those keys only, as in qBittorrent (values without commas)
+            new=$(printf '%s' "$data" | sed 's/^json=//; s/%2F/\//g; s/%22/"/g; s/%7B/{/g; s/%7D/}/g; s/%3A/:/g; s/%2C/,/g')
+            awk -v old="$(cat "$qp")" -v new="$new" 'BEGIN {
+                n = 0
+                for (s = 1; s <= 2; s++) {
+                    t = (s == 1 ? old : new); gsub(/^[{]|[}]$/, "", t)
+                    c = split(t, p, ",")
+                    for (i = 1; i <= c; i++) {
+                        k = p[i]; sub(/:.*/, "", k)
+                        if (!(k in v)) order[++n] = k
+                        v[k] = p[i]
+                    }
+                }
+                out = ""
+                for (i = 1; i <= n; i++) out = out (i > 1 ? "," : "") v[order[i]]
+                print "{" out "}"
+            }' >"$qp.new" && mv "$qp.new" "$qp"
             answer 200 '' ;;
         'GET /api/v2/torrents/categories') answer 200 "$(cat "$qc")" ;;
         'POST /api/v2/torrents/editCategory')

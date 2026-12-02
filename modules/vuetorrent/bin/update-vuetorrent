@@ -1,0 +1,25 @@
+#!/bin/bash
+# Update VueTorrent (qBittorrent's page, from the vuetorrent module): the files of its latest
+# GitHub release replace the ones in qBittorrent's app data when the version changed. qBittorrent
+# serves the new ones right away, with no restart; a page left open picks them up when reloaded.
+# Whether qBittorrent uses VueTorrent is left as it is.
+#
+# Usage: update-vuetorrent   (update-all runs it)
+#
+# Installed by mac-server-kit; ./kit install replaces it.
+
+set -uo pipefail
+# shellcheck source=../../core/bin/kit-runtime.sh
+. "$(dirname "$0")/kit-runtime.sh"
+case "${1:-}" in -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+
+D=$SERVER/appdata/media-stack/qbittorrent/vuetorrent
+before=$(head -n 1 "$D/version.txt" 2>/dev/null || true)
+github_asset VueTorrent/VueTorrent vuetorrent.zip || die "$DMG_ERR"
+if [ -f "$D/public/index.html" ] && [ -n "$before" ] && same_version "$before" "$REL_VERSION"; then
+    log "VueTorrent is up to date ($before)"
+    exit 0
+fi
+log "VueTorrent: downloading $REL_VERSION"
+zip_install "$REL_URL" "$REL_SUM" vuetorrent "$D" || die "$DMG_ERR${before:+; VueTorrent $before is still there}"
+log "VueTorrent: ${before:-none} → $REL_VERSION (reload its page to see it)"

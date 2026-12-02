@@ -1,0 +1,48 @@
+# shellcheck shell=bash
+# Make VueTorrent qBittorrent's page: its alternative WebUI on, from /config/vuetorrent (the files
+# hooks/install put in its app data). Once: kit-vuetorrent in its app data records it, so a page
+# switched back in qBittorrent's options stays that way. ./kit disable vuetorrent switches back
+# (media-stack's wire hook, since a disabled module's hooks don't run). Without the files,
+# qBittorrent would show its own page anyway, but the switch waits for them.
+
+QB_DIR=$(project_appdata media-stack)/qbittorrent
+MARK=$QB_DIR/kit-vuetorrent
+if [ -f "$MARK" ]; then
+    note "qBittorrent: VueTorrent set up before (left as it is)"
+    return 0
+fi
+if [ ! -f "$QB_DIR/vuetorrent/public/index.html" ] && ! in_plan; then
+    warn "qBittorrent: keeps its own page, since VueTorrent's files aren't in $(tilde "$QB_DIR/vuetorrent") (see its download above)"
+    WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+    return 0
+fi
+# shellcheck source=../../media-stack/hooks/qbittorrent-api.sh
+. "$(mod_dir media-stack)/hooks/qbittorrent-api.sh"
+if ! qb_open; then
+    warn "qBittorrent: couldn't reach its settings from this Mac ($QB_WHY), so VueTorrent isn't its page yet. Under Options → Web UI, tick Use alternative WebUI with /config/vuetorrent, or run ./kit install again"
+    WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+    qb_close
+    return 0
+fi
+prefs=$(printf '%s' "$API_BODY" | json_flat)
+other=$(printf '%s' "$prefs" | sed -n 's/.*"alternative_webui_path":"\([^"]*\)".*/\1/p')
+case "$prefs" in
+    *'"alternative_webui_enabled":true'*)
+        if [ "$other" = /config/vuetorrent ]; then
+            ok "qBittorrent: VueTorrent is its page (already set)"
+            mark_write "$MARK" "VueTorrent made qBittorrent's page by mac-server-kit"
+        else
+            # Someone's own alternative page: theirs to change (no mark, so it's checked again)
+            note "qBittorrent: already uses another page (${other:-an alternative WebUI}), left as it is. VueTorrent's is /config/vuetorrent, under Options → Web UI"
+        fi ;;
+    *)
+        if qb_call app/setPreferences --data-urlencode 'json={"alternative_webui_enabled":true,"alternative_webui_path":"/config/vuetorrent"}'; then
+            ok "qBittorrent: its page is now VueTorrent"
+            mark_write "$MARK" "VueTorrent made qBittorrent's page by mac-server-kit"
+        else
+            warn "qBittorrent: couldn't make VueTorrent its page ($API_STATUS). Under Options → Web UI, tick Use alternative WebUI with /config/vuetorrent"
+            WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+        fi ;;
+esac
+qb_close
+return 0

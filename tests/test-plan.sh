@@ -201,6 +201,20 @@ test_add_plan_leaves_modules_alone() {
     assert_contains "$OUT" "can't tell: romm's settings: romm isn't running yet"
 }
 
+test_add_vuetorrent_plan_downloads_nothing_and_switches_nothing() {
+    installed
+    local snap0
+    snap0=$(snap)
+    logs_reset
+    OUT=$(kit add vuetorrent --plan 2>&1) || fail "add --plan failed: $OUT"
+    assert_eq "$snap0" "$(snap)" "add --plan changed files"
+    assert_read_only
+    assert_not_contains "$(cat "$FAKE_CURL_LOG")" 'github'
+    assert_contains "$OUT" 'VueTorrent: download its latest GitHub release into'
+    assert_contains "$OUT" 'qBittorrent: its page is now VueTorrent'
+    assert_contains "$OUT" 'qbittorrent/kit-vuetorrent'
+}
+
 # An older stack already running: its containers have the kit's names, its own data folders and
 # /tv from a folder of another name; Plex runs in a container; an old backup job
 test_plan_flags_an_existing_stack() {

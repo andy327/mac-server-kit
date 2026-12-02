@@ -60,9 +60,10 @@ app_version() { "${KIT_DEFAULTS:-defaults}" read "$1/Contents/Info" CFBundleShor
 # Whether two versions are the same release (12.4 and 12.4.0 are)
 same_version() { [ "$(printf '%s' "$1" | sed -E 's/(\.0)+$//')" = "$(printf '%s' "$2" | sed -E 's/(\.0)+$//')" ]; }
 
-# ---------------------------------------------------------------- GitHub releases (Ollama)
+# ---------------------------------------------------------------- GitHub releases (Ollama, VueTorrent)
 
 GITHUB=${KIT_GITHUB:-https://github.com}
+GITHUB_API=${KIT_GITHUB_API:-https://api.github.com}
 
 # Sets REL_VERSION (without its v), REL_URL and REL_SUM for one file of a project's latest GitHub
 # release, its checksum from the sha256sum.txt the release itself publishes. The release is read
@@ -80,6 +81,58 @@ github_release() {  # owner/repo file
     [ -n "$REL_SUM" ] || { DMG_ERR="$1 $tag lists no checksum for $2"; return 1; }
     REL_URL=$GITHUB/$1/releases/download/$tag/$2
     REL_VERSION=${tag#v}
+}
+
+# The same for a project whose releases publish no sha256sum.txt (VueTorrent): read from GitHub's
+# API (one call; it allows 60 an hour from one address), the checksum being the SHA-256 GitHub
+# itself keeps for each release file (its "digest").
+github_asset() {    # owner/repo file
+    local json i=0 name sum
+    REL_VERSION='' REL_URL='' REL_SUM=''
+    json=$("${KIT_CURL:-curl}" -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' \
+        "$GITHUB_API/repos/$1/releases/latest" 2>/dev/null) || { DMG_ERR="couldn't read $1's latest release from GitHub"; return 1; }
+    REL_VERSION=$(printf '%s' "$json" | plutil -extract tag_name raw -o - - 2>/dev/null)
+    REL_VERSION=${REL_VERSION#v}
+    while name=$(printf '%s' "$json" | plutil -extract "assets.$i.name" raw -o - - 2>/dev/null); do
+        if [ "$name" = "$2" ]; then
+            REL_URL=$(printf '%s' "$json" | plutil -extract "assets.$i.browser_download_url" raw -o - - 2>/dev/null)
+            sum=$(printf '%s' "$json" | plutil -extract "assets.$i.digest" raw -o - - 2>/dev/null)
+            break
+        fi
+        i=$((i + 1))
+    done
+    [ -n "$REL_VERSION" ] && [ -n "$REL_URL" ] || { DMG_ERR="$1's latest release has no $2"; return 1; }
+    case "${sum:-}" in sha256:*) REL_SUM=${sum#sha256:} ;; esac
+    printf '%s' "$REL_SUM" | grep -qE '^[0-9a-f]{64}$' || { REL_SUM=''; DMG_ERR="GitHub gives no checksum for $1 v$REL_VERSION's $2"; return 1; }
+}
+
+# Download a .zip, check it, and unpack one folder from it (its top folder, named) as a folder,
+# replacing one already there only once the new one is complete
+zip_install() {     # url sha256 folder-in-zip folder
+    local url=$1 sum=$2 sub=$3 dir=$4 tmp rc=1
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/kit-zip.XXXXXX") || { DMG_ERR="couldn't make a temporary folder"; return 1; }
+    while :; do
+        "${KIT_CURL:-curl}" -fsSL --retry 2 --max-time 600 -o "$tmp/app.zip" "$url" 2>/dev/null \
+            || { DMG_ERR="couldn't download $url"; break; }
+        [ "$(shasum -a 256 "$tmp/app.zip" | cut -d' ' -f1)" = "$sum" ] \
+            || { DMG_ERR="the download of $url doesn't match its published checksum"; break; }
+        mkdir "$tmp/x"
+        if ! ditto -x -k "$tmp/app.zip" "$tmp/x" 2>/dev/null || [ ! -d "$tmp/x/$sub" ]; then
+            DMG_ERR="couldn't unpack $sub from $url"
+            break
+        fi
+        if ! { mkdir -p "$(dirname "$dir")" && rm -rf "$dir.new" "$dir.old" && ditto "$tmp/x/$sub" "$dir.new"; }; then
+            rm -rf "$dir.new"
+            DMG_ERR="couldn't write $(dirname "$dir")"
+            break
+        fi
+        # The old folder moves aside first, so it's gone only for a moment
+        { [ ! -e "$dir" ] || mv "$dir" "$dir.old"; } && mv "$dir.new" "$dir" && rm -rf "$dir.old" && rc=0
+        [ $rc = 0 ] || DMG_ERR="couldn't replace $dir"
+        break
+    done
+    rm -rf "$tmp"
+    return $rc
 }
 
 # Download a .tgz, check it, and unpack it as a folder, replacing one already there only once

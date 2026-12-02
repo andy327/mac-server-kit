@@ -1,0 +1,22 @@
+# shellcheck shell=bash
+# VueTorrent's files, from its latest GitHub release (vuetorrent.zip, checked against the SHA-256
+# GitHub gives for it), into qBittorrent's app data: vuetorrent/, /config/vuetorrent in its
+# container. Skipped when they're there; update-all updates them (update-vuetorrent). The wire
+# hook makes them qBittorrent's page.
+
+D=$(project_appdata media-stack)/qbittorrent/vuetorrent
+if [ -f "$D/public/index.html" ]; then
+    note "VueTorrent: $(head -n 1 "$D/version.txt" 2>/dev/null || echo '?') (already downloaded)"
+    return 0
+fi
+if in_plan; then
+    plan_add "VueTorrent: download its latest GitHub release into $(tilde "$D")"
+    return 0
+fi
+note "VueTorrent: downloading it from its GitHub release (about 7 MB)"
+if github_asset VueTorrent/VueTorrent vuetorrent.zip && zip_install "$REL_URL" "$REL_SUM" vuetorrent "$D"; then
+    ok "VueTorrent $REL_VERSION: $(tilde "$D")"
+else
+    warn "VueTorrent wasn't downloaded: $DMG_ERR. qBittorrent keeps its own page; run ./kit install again to retry."
+fi
+return 0

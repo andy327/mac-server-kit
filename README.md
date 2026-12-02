@@ -59,6 +59,7 @@ runs on its own. Check the [requirements](#requirements) first, or follow the
     <td align="center" width="96"><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/karakeep.svg"><img src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/karakeep-dark.svg" width="40" alt=""></picture><br><sub><b>Karakeep</b><br><code>karakeep</code></sub></td>
     <td align="center" width="96"><img src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/tracearr.svg" width="40" alt=""><br><sub><b>Tracearr</b><br><code>tracearr</code></sub></td>
     <td align="center" width="96"><img src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/whats-up-docker.svg" width="40" alt=""><br><sub><b>What's Up Docker</b><br><code>wud</code></sub></td>
+    <td align="center" width="96"><img src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vuetorrent.svg" width="40" alt=""><br><sub><b>VueTorrent</b><br><code>vuetorrent</code></sub></td>
   </tr>
 </table>
 

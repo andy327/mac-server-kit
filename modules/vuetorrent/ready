@@ -1,0 +1,2 @@
+# group|when|text
+note||qBittorrent's page (media:8080 on the tailnet, localhost:8080 here) is now VueTorrent, which fits a phone; it can be added to the home screen as an app. qBittorrent's own page: ./kit disable vuetorrent, or turn off Use alternative WebUI in the page's Web UI settings (the kit then leaves it off). update-all updates VueTorrent.
