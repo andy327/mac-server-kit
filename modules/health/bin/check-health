@@ -103,6 +103,8 @@ BAD_NATIVE=()       # native apps whose logs go into incident snapshots
 MEDIA_MISSING=''    # the drives in MEDIA_VOLUMES that aren't mounted, each followed by |
 DRIVE_STOPPED=''    # containers stopped because their drive isn't mounted
 DRIVE_DIRS=''       # their projects' folders
+STALLED=''          # containers whose health check Docker couldn't start in time (OrbStack stalled)
+DOCKER_SLOW=0       # seconds docker info took, when it was slow
 TS_CONTAINERS=()    # Tailscale containers
 TS_DOWN=()          # Tailscale containers whose node isn't connected
 TS_COORD=()         # Tailscale containers offline to the coordination server, links still up
@@ -114,6 +116,7 @@ NET=ok
 HOST_TS=down
 NOW=$(date +%s)
 URL_RETRY_WAIT=${URL_RETRY_WAIT:-10}    # seconds before a failed tailnet URL gets its second try
+PORT_RETRY_WAIT=${PORT_RETRY_WAIT:-10}  # seconds before a hung web UI on 127.0.0.1 gets its second try
 TS_RETRY_WAIT=${TS_RETRY_WAIT:-30}      # seconds before a node offline to the coordination server is read again
 TS_WAITED=0         # 1: that wait has been spent (once per check, shared by every node)
 TS_SELF=()          # per container index: its own status (BackendState, Online, DNSName, KeyExpiry)
@@ -535,8 +538,9 @@ check_orbstack() {
     if with_timeout 15 docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
         t1=$(date +%s)
         if [ $((t1 - t0)) -gt 5 ]; then
-            warn "Docker answering, but slowly ($((t1 - t0))s)" "orbstack:slow"
-            diag "Docker took $((t1 - t0)) seconds to answer. OrbStack's VM is struggling (usually memory or disk pressure, see above). If it gets worse:" "orb restart"
+            DOCKER_SLOW=$((t1 - t0))
+            warn "Docker answering, but slowly (${DOCKER_SLOW}s)" "orbstack:slow"
+            # Its diagnosis comes after the containers, joined with a stall if there is one
         else
             ok "OrbStack ${orb:-running}, Docker answering"
         fi
@@ -618,10 +622,20 @@ check_container() { # index, project dir ("" if not one of ~/server's projects)
     case "$st" in
         running)
             if [ "$h" = unhealthy ]; then
-                fail "$n: running but unhealthy" "container:$n:unhealthy"
-                BAD_CONTAINERS+=("$n")
                 hl=$(with_timeout 10 docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{"\n"}}{{end}}' "$n" 2>/dev/null |
                     grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-160)
+                # Docker's own message when it couldn't start the check (an exec into the
+                # container) in time: the app never ran its check, so it says nothing about the
+                # app. One diagnosis for all of them after the containers; the web UIs and
+                # tailnet URLs below say whether anything was really down.
+                case "$hl" in
+                    *"timed out starting health check"*)
+                        warn "$n: unhealthy only because Docker couldn't start its health check in time"
+                        STALLED="${STALLED:+$STALLED, }$n"
+                        return 2 ;;
+                esac
+                fail "$n: running but unhealthy" "container:$n:unhealthy"
+                BAD_CONTAINERS+=("$n")
                 [ -n "$hl" ] && echo "health check: $hl" | detail
                 case "$n" in
                     gluetun) gluetun_diag ;;
@@ -817,7 +831,7 @@ check_containers() {
     section "Containers"
     if [ "$DOCKER" != ok ]; then info "Skipped (Docker isn't answering)"; return; fi
     load_containers
-    local dir proj services names svc name i total running good seen=" " bad_all=0
+    local dir proj services names svc name i total running good seen=" " bad_all=0 rc
     for proj in $PROJECTS; do
         dir=$SERVER/$proj
         [ -f "$dir/.env" ] || continue
@@ -845,7 +859,8 @@ check_containers() {
                 continue
             fi
             seen="$seen$name "
-            check_container "$i" "$dir" || bad_all=$((bad_all + 1))
+            rc=0; check_container "$i" "$dir" || rc=$?
+            [ $rc -eq 1 ] && bad_all=$((bad_all + 1))
         done
     done
     check_hardlinks
@@ -857,7 +872,8 @@ check_containers() {
         case "$seen" in *" ${C_N[$i]} "*) continue ;; esac
         if [ $others -eq 0 ]; then printf '  %sother containers%s\n' "$B" "$N"; fi
         others=$((others + 1))
-        if check_container "$i" "${C_DIR[$i]}"; then ok "${C_N[$i]}"; else bad_all=$((bad_all + 1)); fi
+        rc=0; check_container "$i" "${C_DIR[$i]}" || rc=$?
+        case $rc in 0) ok "${C_N[$i]}" ;; 1) bad_all=$((bad_all + 1)) ;; esac
     done
 
     if [ -n "$DRIVE_STOPPED" ]; then
@@ -867,6 +883,7 @@ check_containers() {
         case "$names" in *', '*) names="${names%, *} and ${names##*, }" ;; esac
         diag "$names stay stopped until that drive is mounted (above): Docker won't start them without it, so nothing gets written to the startup disk in its place, and their tailnet URLs answer 502 meanwhile. After a restart the kit's wait-volumes job starts them once the drive mounts (it waits 30 minutes); after that, or any other time:" ${cmds[@]+"${cmds[@]}"}
     fi
+    docker_stall_diag
     running=0
     for i in "${!C_ST[@]}"; do [ "${C_ST[$i]}" = running ] && running=$((running + 1)); done
     CONTAINERS="$running/${#C_N[@]}"
@@ -875,6 +892,25 @@ check_containers() {
         for p in $PROJECTS; do [ -f "$SERVER/$p/.env" ] && order="$order $p"; done
         diag_first "Most containers are down at once, which points at OrbStack or a restart of $NAME rather than the apps themselves. Start the projects in order:" "for p in${order}; do (cd ~/server/\$p && docker compose up -d); done"
     fi
+}
+
+# Docker slow to answer, and health checks it couldn't start: both OrbStack's VM stalling, so
+# one diagnosis. Only a warning: the apps' own answers (web UIs, tailnet URLs) decide whether
+# anything was down, and fail on their own if it was.
+docker_stall_diag() {
+    local slow="" names=$STALLED count
+    [ "$DOCKER_SLOW" -gt 0 ] && slow="Docker took $DOCKER_SLOW seconds to answer"
+    if [ -z "$STALLED" ]; then
+        [ -n "$slow" ] || return 0
+        LAST_SEV=1
+        diag "$slow. OrbStack's VM is struggling (usually memory or disk pressure, see above). If it gets worse:" "orb restart"
+        return 0
+    fi
+    count=$(printf '%s\n' "$STALLED" | tr ',' '\n' | grep -c .)
+    PROBLEMS+=("docker:stall:$count")
+    case "$names" in *', '*) names="${names%, *} and ${names##*, }" ;; esac
+    LAST_SEV=1
+    diag "Docker couldn't start the health checks of $names in time${slow:+ ($slow)}, so it marked them unhealthy without the apps ever running their checks. That's OrbStack's VM stalling, not the apps: don't restart them. Their web UIs and tailnet URLs are checked below, and it counts as down only if those stop answering. A stall usually passes within minutes; if it lasts or keeps coming back:" "orb restart"
 }
 
 # ---------------------------------------------------------------- web UIs on 127.0.0.1
@@ -894,6 +930,13 @@ check_ports() {
             label="$n:$port"
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 "http://127.0.0.1:$port/" 2>/dev/null)
             rc=$?
+            # A hang gets a second, longer try after a short wait: an app busy for a moment (or
+            # OrbStack's VM stalling briefly) isn't an outage
+            if [ $rc -eq 28 ]; then
+                sleep "$PORT_RETRY_WAIT"
+                code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "http://127.0.0.1:$port/" 2>/dev/null)
+                rc=$?
+            fi
             case $rc in
                 0)
                     if [ "$code" -ge 500 ]; then

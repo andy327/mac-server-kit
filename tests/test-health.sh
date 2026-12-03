@@ -699,6 +699,42 @@ test_containers_waiting_for_their_drive_get_one_diagnosis() {
     assert_contains "$out" 'docker compose up -d homarr'
 }
 
+# Docker couldn't start health checks in time (OrbStack's VM stalled): one warning naming them
+# all, no restarts, and not an outage while the apps answer
+test_health_checks_docker_couldnt_start_are_one_warning() {
+    health_setup
+    local out d=$KIT_SERVER_DIR/media-stack c="|false|0"
+    export FAKE_HOST_CONTAINERS="/sonarr|sonarr:latest|running|unhealthy|0$c|sonarr|$d|unless-stopped||
+/homarr|homarr:latest|running|unhealthy|0$c|homarr|$d|unless-stopped||
+/gluetun|gluetun:latest|running|unhealthy|0$c|gluetun|$d|unless-stopped||"
+    export FAKE_HOST_HEALTH_LOG='timed out starting health check for container 59cc66a1'
+    out=$("$KIT_SERVER_DIR/bin/check-health" 2>&1)
+    assert_eq 1 "$?"
+    assert_contains "$out" "sonarr: unhealthy only because Docker couldn't start its health check in time"
+    assert_contains "$out" "Docker couldn't start the health checks of sonarr, homarr and gluetun in time"
+    assert_not_contains "$out" 'docker restart sonarr'
+    assert_not_contains "$out" 'Gluetun (the VPN) is down'
+    assert_not_contains "$out" 'Most containers are down'
+    sample
+    assert_eq warn "$(last_status)"
+    assert_contains "$(tail -n 1 "$(samples_file)")" 'docker:stall:3'
+    # Any other unhealthy check is the app's own failure, as before
+    FAKE_HOST_HEALTH_LOG='curl: (7) Failed to connect' out=$("$KIT_SERVER_DIR/bin/check-health" 2>&1)
+    assert_contains "$out" 'sonarr: running but unhealthy'
+    assert_contains "$out" 'docker restart sonarr'
+}
+
+# A web UI that hangs once gets a second try before it counts as hung
+test_a_hung_web_ui_gets_a_second_try() {
+    health_setup
+    export FAKE_HOST_CONTAINERS="/homarr|homarr:latest|running||0|false|0|homarr|$KIT_SERVER_DIR/media-stack|unless-stopped||7575/tcp@127.0.0.1:7575 |"
+    local out
+    out=$(PORT_RETRY_WAIT=0 FAKE_CURL_FLAKY=127.0.0.1:7575 "$KIT_SERVER_DIR/bin/check-health" 2>&1)
+    assert_contains "$out" '1 answering (ports 7575)'
+    assert_not_contains "$out" 'hung'
+    assert_eq 2 "$(grep -c '127.0.0.1:7575' "$FAKE_CURL_LOG")"
+}
+
 # Backup copies never made: a warning that names the backup drive and copy-backups' reason, not
 # another drive's problem
 test_backup_copies_never_made_names_their_drive() {

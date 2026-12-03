@@ -19,6 +19,7 @@
 #                           serve status; with FAKE_HOST_TS_BACK=<file> too, it's back online
 #                           from its second read on (the file counts the reads)
 #   FAKE_HOST_CONTAINERS=<lines>  more containers, as check-health's docker inspect format prints them
+#   FAKE_HOST_HEALTH_LOG=<text>   the last health check output of an unhealthy container
 #   FAKE_HOST_FWD=<port>|<age>  Gluetun's forwarded port, which it got <age> seconds ago
 #   FAKE_HOST_QBIT=<file>   qBittorrent's listening port is in that file (no file: its API doesn't
 #                           answer); setPreferences writes it, unless FAKE_HOST_QBIT_STUCK=1
@@ -36,6 +37,7 @@ case "$(basename "$0")" in
                 [ -n "${FAKE_HOST_TS:-}" ] && echo ts1
                 [ -n "${FAKE_HOST_CONTAINERS:-}" ] && printf '%s\n' "$FAKE_HOST_CONTAINERS" | awk 'NF { print "c" NR }' ;;
             inspect)
+                case "$*" in *State.Health.Log*) printf '%s\n' "${FAKE_HOST_HEALTH_LOG:-}"; exit 0 ;; esac
                 [ -n "${FAKE_HOST_TS:-}" ] && echo "/media-tailscale|tailscale/tailscale:latest|running||0|false|0|media-tailscale||unless-stopped||"
                 [ -n "${FAKE_HOST_CONTAINERS:-}" ] && printf '%s\n' "$FAKE_HOST_CONTAINERS" ;;
             exec)
