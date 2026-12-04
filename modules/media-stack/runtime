@@ -1,0 +1,3 @@
+# KEY|value|when: lines this module adds to ~/server/kit/runtime.conf, for guard-download-space
+DOWNLOAD_MEDIA_DIR|${KIT_REAL_MEDIA_ROOT}|
+DOWNLOAD_MEDIA_KEEP|${MEDIA_KEEP_FREE}|

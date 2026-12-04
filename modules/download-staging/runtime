@@ -1,0 +1,3 @@
+# KEY|value|when: lines this module adds to ~/server/kit/runtime.conf, for guard-download-space
+DOWNLOAD_STAGING_DIR|${KIT_REAL_STAGING_ROOT}|
+DOWNLOAD_STAGING_KEEP|${STAGING_KEEP_FREE}|

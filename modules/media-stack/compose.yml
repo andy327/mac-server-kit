@@ -4,7 +4,8 @@
 #
 # Layout rules (a test enforces them; the kit reads images without a YAML parser):
 #   services at two spaces, keys at four; one "    image: repo:tag" line per service, with no
-#   digest and no variables. Pins (tag@digest) come from images.lock via zz-images.yml.
+#   digest and no variables. Pins (tag@digest) come from images.lock via zz-images.yml. A service
+#   with no image line adds to one another module defines (download-staging's qbittorrent mount).
 # Every port listens on 127.0.0.1 only: the Mac itself. Other devices reach the apps through the
 # two Tailscale nodes at the end, whose serve.json the kit generates from this module's serve file.
 

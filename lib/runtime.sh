@@ -200,11 +200,31 @@ runtime_write() {   # modules...
         printf 'LOGINS=(\n'
         login_lines "$@" | while IFS= read -r line; do printf '    %s\n' "$(rt_quote "$line")"; done
         printf ')\n'
+        # Each module's runtime file: settings for its own runtime scripts
+        runtime_lines "$@"
     } | write_generated "$(plan_out "$RUNTIME_CONF")" 600
     if in_plan; then
         plan_diff_file "$RUNTIME_CONF" "$(plan_out "$RUNTIME_CONF")" "$(tilde "$RUNTIME_CONF")"
         plan_same_report
     fi
+}
+
+# A module's runtime file: KEY|value|when lines for its runtime scripts, rendered like its env
+# lines (${NAME} is an answer, a secret or a kit value; when as in prompts files)
+# shellcheck disable=SC2094  # reads the runtime file on fd 3; only prints its name
+runtime_lines() {   # modules... -> KEY='value' lines
+    local m f key val when
+    for m in "$@"; do
+        f="$(mod_dir "$m")/runtime"
+        [ -f "$f" ] || continue
+        # shellcheck disable=SC2034  # render_value and when_ok read these
+        RENDER_PROJECT=$(mod_conf "$m" PROJECT) WHEN_PROJECT=$(mod_conf "$m" PROJECT)
+        while IFS='|' read -r key val when <&3; do
+            case "$key" in ''|'#'*) continue ;; esac
+            when_ok "$when" || continue
+            printf '%s=%s\n' "$key" "$(rt_quote "$(render_value "$val")")"
+        done 3<"$f"
+    done
 }
 
 # Each module's logins file, with the app's addresses from its urls file: the Tailscale one when

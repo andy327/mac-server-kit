@@ -245,6 +245,9 @@ normalize_value() { # validator value -> value as stored (paths absolute, no tra
         slugs)
             # "GBA, SNES" -> gba,snes
             v=$(printf '%s' "$v" | tr -d ' ' | tr '[:upper:]' '[:lower:]') ;;
+        space)
+            # "50 g" -> 50G
+            v=$(printf '%s' "$v" | tr -d ' ' | tr g G) ;;
     esac
     printf '%s' "$v"
 }
@@ -333,6 +336,11 @@ validate() {        # validator value -> 0 when the value is acceptable; VALID_M
             re='^[^[:space:].]+\.[^[:space:]]{16,}$'
             [[ $v =~ $re ]] && return 0
             VALID_MSG='must be a Homarr API key, shown once as <id>.<token>' ;;
+        space)
+            # Room to keep free on a disk: gigabytes (50G) or a share of the disk (15%)
+            re='^[1-9][0-9]*[G%]$'
+            if [[ $v =~ $re ]] && { [ "${v%G}" != "$v" ] || [ "${v%\%}" -le 90 ]; }; then return 0; fi
+            VALID_MSG='must be gigabytes or a share of the disk, like 50G or 15% (at most 90%)' ;;
         count)
             re='^[1-9][0-9]*$'
             [[ $v =~ $re ]] && return 0

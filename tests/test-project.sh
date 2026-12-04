@@ -160,8 +160,18 @@ test_module_compose_files_follow_the_layout_rules() {
         printf '%s\n' "$svcs" | grep -qv '^  [a-z0-9][a-z0-9_-]*:$' && bad="$bad
 $f: service lines must be '  name:' (lowercase, digits, - and _)"
         imgs=$(compose_images "$f")
-        [ "$(printf '%s\n' "$svcs" | grep -c .)" = "$(printf '%s\n' "$imgs" | grep -c .)" ] || bad="$bad
-$f: every service needs exactly one '    image:' line"
+        # A service with no image adds to one another module's file defines (a mount, say)
+        while IFS= read -r svc; do
+            svc=${svc#  }; svc=${svc%:}
+            [ -n "$svc" ] || continue
+            compose_images "$f" | grep -q "^$svc " && continue
+            grep -l "^  $svc:\$" "$TEST_ROOT"/modules/*/compose*.yml | grep -vxF "$f" | while IFS= read -r g; do
+                compose_images "$g"
+            done | grep -q "^$svc " || bad="$bad
+$f: $svc has no '    image:' line and no other module's file defines it"
+            [ "$(grep -c '^    image:' <<<"$(awk -v s="  $svc:" '$0 == s { on = 1; next } /^  [^ ]/ { on = 0 } on' "$f")")" -le 1 ] || bad="$bad
+$f: $svc has more than one '    image:' line"
+        done <<<"$svcs"
         while read -r svc img; do
             [ -n "$svc" ] || continue
             [[ $img =~ ^[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+$ ]] || bad="$bad

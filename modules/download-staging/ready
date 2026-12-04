@@ -1,0 +1,3 @@
+# group|when|text
+note||qBittorrent now downloads into STAGING_ROOT on this Mac's disk and moves each finished download to the media folder (it shows as Moving meanwhile; Sonarr and Radarr wait for it). Downloads that were already in progress finish where they were. Before ./kit disable download-staging, let the downloads in progress finish: the kit points any left at the media folder again, and they start over there.
+note|DOWNLOAD_GUARD=on|The download guard (every minute) keeps STAGING_KEEP_FREE of this Mac's disk free: a download that wouldn't fit is stopped and tagged waiting-for-space, and started again once there's room. Force Start in qBittorrent overrides it for one download.

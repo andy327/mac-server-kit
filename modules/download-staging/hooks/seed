@@ -1,0 +1,13 @@
+# shellcheck shell=bash
+# The folder for downloads in progress (qBittorrent's /incomplete), made before the media stack
+# starts: its mount is never made by Docker. Meant for this Mac's own disk; said when it isn't.
+
+staging=$(media_folder STAGING_ROOT) || exit 1     # it said why
+if [ -n "$(volume_of "$staging")" ]; then
+    warn "STAGING_ROOT ($(tilde "$staging")) is on a drive, not this Mac's own disk; downloads in progress go there anyway. Change STAGING_ROOT in $(shown "$ANSWERS") for this Mac's disk"
+elif [ -d "$staging" ] && [ -d "$(resolve_path "$(answer MEDIA_ROOT)")" ] &&
+    [ "$(stat -f %d "$staging")" = "$(stat -f %d "$(resolve_path "$(answer MEDIA_ROOT)")")" ]; then
+    warn "STAGING_ROOT ($(tilde "$staging")) is on the same disk as MEDIA_ROOT, so each finished download is copied once more for nothing. download-staging is for a media folder on a drive"
+else
+    ok "Downloads in progress: $(media_folder_label STAGING_ROOT "$staging")"
+fi

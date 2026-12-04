@@ -1,0 +1,2 @@
+# KEY|value|when: lines this module adds to ~/server/media-stack/.env (see media-stack's env file)
+STAGING_REAL|${KIT_REAL_STAGING_ROOT}|

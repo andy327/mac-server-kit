@@ -44,3 +44,12 @@ qb_open() {
 }
 
 qb_close() { [ -z "$QBJAR" ] || rm -f "$QBJAR"; QBJAR=''; }
+
+# Start or stop torrents (hashes separated by |): qBittorrent 5's start/stop, else 4's resume/pause
+qb_start() {        # hashes
+    qb_call torrents/start --data-urlencode "hashes=$1" || { [ "$API_STATUS" = 404 ] && qb_call torrents/resume --data-urlencode "hashes=$1"; }
+}
+
+# The download guard's tag (guard-download-space): torrents it stopped for want of space
+# shellcheck disable=SC2034  # for the hooks that source this file
+QB_SPACE_TAG=waiting-for-space

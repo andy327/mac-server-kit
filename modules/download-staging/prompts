@@ -1,0 +1,3 @@
+# file|key|default|validator|question|when
+answers|STAGING_ROOT|~/server/incomplete|dir|Folder on this Mac's own disk for downloads in progress|
+answers|STAGING_KEEP_FREE|15%|space||

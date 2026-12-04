@@ -215,6 +215,49 @@ if qb_open; then
         esac
         if in_plan; then plan_add "Remove $(tilde "$A/qbittorrent/kit-vuetorrent")"; else rm -f "$A/qbittorrent/kit-vuetorrent"; fi
     fi
+    # The download-staging module put downloads in progress in /incomplete (kit-staging says so);
+    # with it disabled that folder isn't mounted any more, so the incomplete folder is the media
+    # folder's again, and downloads left there start over in it (their files stay in STAGING_ROOT)
+    if ! in_list download-staging "$ENABLED" && [ -f "$A/qbittorrent/kit-staging" ]; then
+        staged=''
+        case "$prefs" in *'"temp_path":"/incomplete"'*)
+            if qb_call app/setPreferences --data-urlencode 'json={"temp_path":"/data/Downloads/incomplete"}'; then
+                ok "qBittorrent: downloads in progress in the media folder again (download-staging is off)"
+            else
+                warn "qBittorrent: couldn't set its incomplete folder back ($API_STATUS); under Options → Downloads, set Keep incomplete torrents in to /data/Downloads/incomplete"
+                WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+            fi ;;
+        esac
+        if qb_call torrents/info; then
+            staged=$(api_js 'return d.filter(function (t) { var p = t.download_path || ""; return t.progress < 1 && (p === "/incomplete" || p.indexOf("/incomplete/") === 0); })
+                .map(function (t) { return t.hash; }).join("|");')
+        fi
+        if [ -n "$staged" ]; then
+            n=$(printf '%s' "$staged" | tr '|' '\n' | grep -c .)
+            if qb_call torrents/setDownloadPath --data-urlencode "id=$staged" --data-urlencode "path=/data/Downloads/incomplete" &&
+                qb_call torrents/recheck --data-urlencode "hashes=$staged"; then
+                warn "qBittorrent: $n downloads were in progress in $(tilde "$(answer STAGING_ROOT)"); they start over in the media folder (what they had stays there, for you to delete)"
+            else
+                warn "qBittorrent: $n downloads are still set to /incomplete, which isn't mounted any more ($API_STATUS). Select them, Set location → /data/Downloads/incomplete, then Force recheck"
+                WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+            fi
+        fi
+        if in_plan; then plan_add "Remove $(tilde "$A/qbittorrent/kit-staging")"; else rm -f "$A/qbittorrent/kit-staging"; fi
+    fi
+    # With the download guard off (DOWNLOAD_GUARD=off), downloads it had stopped for want of space
+    # start again: nothing else would
+    if [ "$(answer DOWNLOAD_GUARD)" = off ] && qb_call torrents/info; then
+        waiting=$(api_js 'var g = a[0]; return d.filter(function (t) { return ("," + (t.tags || "").replace(/, /g, ",") + ",").indexOf("," + g + ",") >= 0; })
+            .map(function (t) { return t.hash; }).join("|");' "$QB_SPACE_TAG")
+        if [ -n "$waiting" ]; then
+            n=$(printf '%s' "$waiting" | tr '|' '\n' | grep -c .)
+            if qb_call torrents/removeTags --data-urlencode "hashes=$waiting" --data-urlencode "tags=$QB_SPACE_TAG" && qb_start "$waiting"; then
+                ok "qBittorrent: started the $n downloads waiting for space (the download guard is off)"
+            else
+                warn "qBittorrent: couldn't start the $n downloads tagged $QB_SPACE_TAG ($API_STATUS); start them in qBittorrent"
+            fi
+        fi
+    fi
 else
     warn "qBittorrent: couldn't reach its settings from this Mac ($QB_WHY), so its download folders weren't checked. Under Options → Downloads they should be /data/Downloads/complete and /data/Downloads/incomplete"
 fi

@@ -1,0 +1,3 @@
+# KEY|what it is and what the kit uses it for|where to get it|after|when
+STAGING_ROOT|qBittorrent keeps downloads in progress here (on this Mac's own disk, fast and always there) and moves each one to the media folder's Downloads/complete when it's done, so a slow or spinning drive only gets whole files written once. Pick a folder on this Mac's disk, not on the media drive.|||
+STAGING_KEEP_FREE|How much of this Mac's disk the download guard keeps free: gigabytes (50G) or a share of the disk (15%). Downloads that wouldn't fit wait, stopped and tagged waiting-for-space in qBittorrent, until there's room. check-health warns under 10% free, so the default stays above that.|||

@@ -1,0 +1,3 @@
+# name|schedule|command [args]|when (see lib/runtime.sh). Every minute: downloads that wouldn't
+# fit on their disk wait (guard-download-space)
+download-space|60|guard-download-space|DOWNLOAD_GUARD=on

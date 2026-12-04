@@ -483,7 +483,7 @@ case "$url" in *:8080/api/v2/*)
             echo '{}' >"$qc"; echo '[]' >"$qt"
         fi
     fi
-    form() { printf '%s' "$data" | tr '&' '\n' | sed -n "s/^$1=//p" | sed 's/%2F/\//g; s/+/ /g; s/%20/ /g'; }
+    form() { printf '%s' "$data" | tr '&' '\n' | sed -n "s/^$1=//p" | sed 's/%2F/\//g; s/+/ /g; s/%20/ /g; s/%7C/|/g'; }
     case "$method $path" in
         'POST /api/v2/auth/login')
             [ "$(form password)" = "${FAKE_QB_PASSWORD:-$(form password)}" ] && { : >"$dir/qb-signed-in"; answer 200 'Ok.'; }
@@ -520,6 +520,15 @@ case "$url" in *:8080/api/v2/*)
             sed -i '' "s|\"hash\":\"$(form hashes)\",\\(\"name\":\"[^\"]*\"\\),\"save_path\":\"[^\"]*\"|\"hash\":\"$(form hashes)\",\\1,\"save_path\":\"$(form location)\"|" "$qt"
             answer 200 '' ;;
         'POST /api/v2/torrents/recheck') form hashes >>"$dir/qb-rechecks"; echo >>"$dir/qb-rechecks"; answer 200 '' ;;
+        # The download guard's and download-staging's calls, one "call hashes tags/path" line each
+        # in qb-calls (FAKE_QB_V4=1: qBittorrent 4, with pause/resume in place of stop/start)
+        'POST /api/v2/torrents/stop'|'POST /api/v2/torrents/start')
+            [ "${FAKE_QB_V4:-0}" = 1 ] && answer 404 ''
+            echo "${path##*/} $(form hashes)" >>"$dir/qb-calls"; answer 200 '' ;;
+        'POST /api/v2/torrents/pause'|'POST /api/v2/torrents/resume'|'POST /api/v2/torrents/addTags'|'POST /api/v2/torrents/removeTags')
+            echo "${path##*/} $(form hashes) $(form tags)" | sed 's/ $//' >>"$dir/qb-calls"; answer 200 '' ;;
+        'POST /api/v2/torrents/setDownloadPath')
+            echo "setDownloadPath $(form id) $(form path)" >>"$dir/qb-calls"; answer 200 '' ;;
     esac
     answer 404 '' ;;
 esac

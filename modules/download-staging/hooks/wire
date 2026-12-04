@@ -1,0 +1,47 @@
+# shellcheck shell=bash
+# Point qBittorrent's incomplete folder at /incomplete (STAGING_ROOT, on this Mac's disk). Once:
+# kit-staging in its app data records it, so a folder changed in qBittorrent afterwards stays.
+# Only from the kit's own setting (/data/Downloads/incomplete) or none: an incomplete folder of
+# someone's own is left alone. Torrents already downloading keep their folder and finish on the
+# drive. ./kit disable download-staging switches back (media-stack's wire hook, since a disabled
+# module's hooks don't run).
+
+QB_DIR=$(project_appdata media-stack)/qbittorrent
+MARK=$QB_DIR/kit-staging
+STAGING=$(tilde "$(answer STAGING_ROOT)")
+if [ -f "$MARK" ]; then
+    note "qBittorrent: downloads in progress in $STAGING (set up before, left as it is)"
+    return 0
+fi
+# shellcheck source=../../media-stack/hooks/qbittorrent-api.sh
+. "$(mod_dir media-stack)/hooks/qbittorrent-api.sh"
+if ! qb_open; then
+    warn "qBittorrent: couldn't reach its settings from this Mac ($QB_WHY), so downloads in progress still go to the media folder. Under Options → Downloads, tick Keep incomplete torrents in with /incomplete, or run ./kit install again"
+    WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+    qb_close
+    return 0
+fi
+prefs=$(printf '%s' "$API_BODY" | json_flat)
+temp=$(printf '%s' "$prefs" | sed -n 's/.*"temp_path":"\([^"]*\)".*/\1/p')
+case "$prefs" in *'"temp_path_enabled":false'*) on=false ;; *) on=true ;; esac
+if [ "$on" = true ] && [ "$temp" = /incomplete ]; then
+    ok "qBittorrent: downloads in progress in $STAGING (already set)"
+    mark_write "$MARK" "qBittorrent's incomplete folder set to /incomplete by mac-server-kit"
+elif [ "$on" = false ] || [ -z "$temp" ] || [ "$temp" = /data/Downloads/incomplete ]; then
+    if qb_call app/setPreferences --data-urlencode 'json={"temp_path_enabled":true,"temp_path":"/incomplete"}'; then
+        ok "qBittorrent: downloads in progress now in $STAGING, moved to the media folder when finished"
+        mark_write "$MARK" "qBittorrent's incomplete folder set to /incomplete by mac-server-kit"
+        if qb_call torrents/info; then
+            n=$(api_js 'return d.filter(function (t) { return t.amount_left > 0 && (t.download_path || "").indexOf("/data/") === 0; }).length;')
+            [ "${n:-0}" = 0 ] || note "qBittorrent: $n downloads already in progress finish in the media folder, where they started"
+        fi
+    else
+        warn "qBittorrent: couldn't set its incomplete folder ($API_STATUS). Under Options → Downloads, tick Keep incomplete torrents in with /incomplete"
+        WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+    fi
+else
+    # Someone's own folder: theirs to change (no mark, so it's checked again)
+    note "qBittorrent: keeps downloads in progress in $temp (its own setting), left as it is. For $STAGING: Options → Downloads → Keep incomplete torrents in /incomplete"
+fi
+qb_close
+return 0

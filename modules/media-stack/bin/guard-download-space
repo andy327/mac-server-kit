@@ -1,0 +1,217 @@
+#!/bin/bash
+# Keep qBittorrent's downloads from filling a disk. qBittorrent itself never looks at free space:
+# a download that runs out stops with an error and stays stopped. This counts what each download
+# in progress still has to write to each disk, and stops the ones that wouldn't fit:
+#   - the media folder's disk (DOWNLOAD_MEDIA_DIR) gets each download's whole size when it's
+#     moved there from STAGING_ROOT (download-staging), else what it still has to download
+#   - this Mac's disk (DOWNLOAD_STAGING_DIR, with download-staging) gets what's left to download
+# keeping DOWNLOAD_MEDIA_KEEP / DOWNLOAD_STAGING_KEEP free (50G, or 15% of the disk). Downloads
+# are taken in qBittorrent's queue order, up to its Maximum active downloads; one that doesn't
+# fit is stopped and tagged waiting-for-space, and the next ones that do fit go ahead. A download
+# with that tag starts again (tag removed) once it fits. Forced downloads (Force Start), ones
+# being checked or moved, and ones stopped by hand are never stopped or started, but count.
+# A download whose size isn't known yet (fetching its metadata) counts as nothing until it is.
+# Says something only when it stops or starts a download; the status for check-health goes to
+# ~/server/logs/download-space.status. Run every minute by the kit's download-space launchd job
+# (DOWNLOAD_GUARD=on in answers.conf).
+#
+# Usage: guard-download-space [-n]    -n: only say what it would do
+#
+# Installed by mac-server-kit; ./kit install replaces it.
+
+set -uo pipefail
+# shellcheck source=../../core/bin/kit-runtime.sh
+. "$(dirname "$0")/kit-runtime.sh"
+case "${1:-}" in -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+DRY=0
+[ "${1:-}" = -n ] && DRY=1
+
+# Filled in by runtime.conf (the media stack's and download-staging's runtime files)
+DOWNLOAD_MEDIA_DIR=${DOWNLOAD_MEDIA_DIR:-}
+DOWNLOAD_MEDIA_KEEP=${DOWNLOAD_MEDIA_KEEP:-50G}
+DOWNLOAD_STAGING_DIR=${DOWNLOAD_STAGING_DIR:-}
+DOWNLOAD_STAGING_KEEP=${DOWNLOAD_STAGING_KEEP:-15%}
+
+TAG=waiting-for-space
+STAGED=/incomplete          # download-staging's folder inside qBittorrent's container
+QBURL=${QB_URL:-http://127.0.0.1:8080}
+STATUS=$SERVER/logs/download-space.status
+[ -n "$DOWNLOAD_MEDIA_DIR" ] || exit 0
+
+status() {          # waiting text: the latest run, for check-health (time, downloads waiting or -, what it found)
+    [ $DRY = 1 ] && return 0
+    mkdir -p "$SERVER/logs" && printf '%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" >"$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"
+}
+
+# ---------------------------------------------------------------- qBittorrent's API
+
+JAR=$(mktemp "${TMPDIR:-/tmp}/kit-guard.XXXXXX") || exit 1
+trap 'rm -f "$JAR"' EXIT
+QB_CODE='' QB_BODY=''
+qb() {              # path [curl args...] -> 0 on a 2xx; the answer in QB_BODY, its status in QB_CODE
+    local out
+    QB_BODY=''
+    out=$("${KIT_CURL:-curl}" -sS --max-time 20 -b "$JAR" -c "$JAR" -w '\n%{http_code}' "${@:2}" "$QBURL/api/v2/$1" 2>/dev/null) ||
+        { QB_CODE=none; return 1; }
+    QB_CODE=${out##*$'\n'}
+    QB_BODY=${out%$'\n'*}
+    case "$QB_CODE" in 2??) return 0 ;; esac
+    return 1
+}
+# The kit's qBittorrent lets this Mac in without a sign-in (AuthSubnetWhitelist); one set up
+# before the kit may not, so then it signs in as admin
+gen_secret() {      # key -> its value in generated-secrets.conf
+    awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2); gsub(/^"|"$/, "", v) } END { printf "%s", v }' \
+        "$SERVER/kit/generated-secrets.conf" 2>/dev/null
+}
+# Torrents: qBittorrent 5's start/stop, else 4's resume/pause
+qb_act() {          # start|stop hashes
+    local old=pause
+    [ "$1" = start ] && old=resume
+    qb "torrents/$1" --data-urlencode "hashes=$2" && return 0
+    [ "$QB_CODE" = 404 ] && qb "torrents/$old" --data-urlencode "hashes=$2"
+}
+
+prefs=''
+if qb app/preferences; then
+    prefs=$QB_BODY
+elif [ "$QB_CODE" = 403 ] && qb auth/login --data-urlencode username=admin \
+    --data-urlencode "password=$(gen_secret QBITTORRENT_PASSWORD)" && [ "$QB_BODY" = Ok. ] && qb app/preferences; then
+    prefs=$QB_BODY
+fi
+# Not running (an update, a backup, the drive unplugged): nothing to guard, and check-health
+# says what's down
+if [ -z "$prefs" ]; then
+    status - "qBittorrent didn't answer"
+    exit 0
+fi
+qb torrents/info || { status - "qBittorrent didn't list its torrents"; exit 0; }
+torrents=$QB_BODY
+
+max=$(printf '%s' "$prefs" | tr -d ' \n' | sed -n 's/.*"max_active_downloads":\(-\{0,1\}[0-9]*\).*/\1/p')
+case "$prefs" in *'"queueing_enabled":false'*|*'"queueing_enabled": false'*) max=0 ;; esac
+
+# ---------------------------------------------------------------- space
+
+kdf() { "${KIT_DF:-df}" "$@"; }
+room() {            # folder keep -> bytes free beyond what's kept free (negative when short)
+    local line total avail keep
+    line=$(kdf -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')
+    [ -n "$line" ] || return 1
+    total=$(( ${line% *} * 1024 )); avail=$(( ${line#* } * 1024 ))
+    case "$2" in
+        *%) keep=$(( total * ${2%\%} / 100 )) ;;
+        *G) keep=$(( ${2%G} * 1000000000 )) ;;
+        *)  keep=0 ;;
+    esac
+    printf '%s' $(( avail - keep ))
+}
+disk_name() {       # folder -> how the messages call its disk
+    case "$1" in
+        /Volumes/?*) printf 'the drive %s' "/Volumes/$(printf '%s' "${1#/Volumes/}" | cut -d/ -f1)" ;;
+        *) printf "this Mac's disk" ;;
+    esac
+}
+
+[ -d "$DOWNLOAD_MEDIA_DIR" ] || { status - "the media folder isn't there"; exit 0; }
+media=$(room "$DOWNLOAD_MEDIA_DIR" "$DOWNLOAD_MEDIA_KEEP") || { status - "couldn't read the media folder's free space"; exit 0; }
+staging=''
+if [ -n "$DOWNLOAD_STAGING_DIR" ]; then
+    [ -d "$DOWNLOAD_STAGING_DIR" ] || { status - "the downloads-in-progress folder isn't there"; exit 0; }
+    staging=$(room "$DOWNLOAD_STAGING_DIR" "$DOWNLOAD_STAGING_KEEP") || { status - "couldn't read the free space for downloads in progress"; exit 0; }
+fi
+
+# ---------------------------------------------------------------- what fits
+
+# One line per change, "stop|start<TAB>hash<TAB>name<TAB>why", then "status<TAB>text"
+# shellcheck disable=SC2016  # JavaScript, not shell
+JS='ObjC.import("Foundation");
+function run(argv) {
+    var d;
+    try { d = JSON.parse($.NSString.stringWithContentsOfFileEncodingError(argv[0], 4, null).js); } catch (e) { return "status\tqBittorrent sent a list that could not be read"; }
+    var sRoom = argv[1] === "" ? null : Number(argv[1]), mRoom = Number(argv[2]), max = Number(argv[3]) || 0;
+    var tag = argv[4], pre = argv[5], sName = argv[6], mName = argv[7], sKeep = argv[8], mKeep = argv[9];
+    var STOPPED = ["stoppedDL", "pausedDL"], WAITING = ["queuedDL"], RUNNING = ["downloading", "stalledDL", "metaDL", "allocating"];
+    var FORCED = ["forcedDL", "forcedMetaDL"], CHECKING = ["checkingDL", "checkingResumeData"];
+    function has(l, x) { return l.indexOf(x) >= 0; }
+    function gb(x) { x = Math.max(x, 0); return x < 1e9 ? Math.round(x / 1e6) + " MB" : (x / 1e9).toFixed(1) + " GB"; }
+    function clean(s) { return String(s || "").replace(/[\t\n]/g, " "); }
+    function tagged(t) { return ("," + String(t.tags || "").replace(/, /g, ",") + ",").indexOf("," + tag + ",") >= 0; }
+    function staged(t) { var p = String(t.download_path || ""); return sRoom !== null && (p === pre || p.indexOf(pre + "/") === 0); }
+    function need(t) {      // [this Mac, media disk] bytes the download still has to write
+        var left = Number(t.amount_left) || 0, size = Number(t.size) || 0;
+        return staged(t) ? [left, size] : [0, left];
+    }
+    var s = 0, m = 0, out = [], cands = [];
+    d.forEach(function (t) {
+        var st = t.state, inc = (Number(t.amount_left) || 0) > 0 || Number(t.progress) < 1;
+        if (st === "moving") { m += Number(t.size) || 0; return; }     // on its way to the media disk
+        if (!inc) return;
+        var n = need(t);
+        if (t.force_start || has(FORCED, st) || has(CHECKING, st)) { s += n[0]; m += n[1]; return; }
+        if (has(RUNNING, st) || has(WAITING, st) || (has(STOPPED, st) && tagged(t))) cands.push(t);
+    });
+    cands.sort(function (x, y) {
+        var a = x.priority > 0 ? x.priority : 1e12 + (x.added_on || 0), b = y.priority > 0 ? y.priority : 1e12 + (y.added_on || 0);
+        return a - b;
+    });
+    var admitted = 0, waiting = 0, short = [];
+    for (var i = 0; i < cands.length; i++) {
+        var t = cands[i], n = need(t), stopped = has(STOPPED, t.state);
+        if (max > 0 && admitted >= max) { if (stopped) waiting++; continue; }   // queued anyway
+        var sOk = sRoom === null || s + n[0] <= sRoom, mOk = m + n[1] <= mRoom;
+        if (sOk && mOk) {
+            s += n[0]; m += n[1]; admitted++;
+            // Tagged and not stopped: started by hand, or a stop qBittorrent has yet to show
+            if (stopped || tagged(t)) out.push(["start", t.hash, clean(t.name), "fits now"].join("\t"));
+            continue;
+        }
+        waiting++;
+        var why = [];
+        if (!sOk) why.push("needs " + gb(n[0]) + " on " + sName + ", which has " + gb(sRoom - s) + " to spare beyond the " + sKeep + " kept free");
+        if (!mOk) why.push("needs " + gb(n[1]) + " on " + mName + ", which has " + gb(mRoom - m) + " to spare beyond the " + mKeep + " kept free");
+        if (!stopped) out.push(["stop", t.hash, clean(t.name), why.join("; ")].join("\t"));
+        if (short.length < 1) short.push(why.join("; "));
+    }
+    out.push("status\t" + (waiting ? waiting + " waiting for space (the first " + short[0] + ")" : "ok") +
+        "\t" + waiting);
+    return out.join("\n");
+}'
+
+f=$(mktemp "${TMPDIR:-/tmp}/kit-guard-json.XXXXXX") || exit 1
+trap 'rm -f "$JAR" "$f"' EXIT
+printf '%s' "$torrents" >"$f"
+media_keep=$DOWNLOAD_MEDIA_KEEP staging_keep=$DOWNLOAD_STAGING_KEEP
+case "$media_keep" in *G) media_keep="${media_keep%G} GB" ;; esac
+case "$staging_keep" in *G) staging_keep="${staging_keep%G} GB" ;; esac
+plan=$(osascript -l JavaScript -e "$JS" "$f" "$staging" "$media" "${max:-0}" "$TAG" "$STAGED" \
+    "$(disk_name "$DOWNLOAD_STAGING_DIR")" "$(disk_name "$DOWNLOAD_MEDIA_DIR")" "$staging_keep" "$media_keep" 2>/dev/null)
+[ -n "$plan" ] || { status - "couldn't work out what fits"; exit 0; }
+
+stops='' starts=''
+while IFS="$(printf '\t')" read -r what hash name why; do
+    case "$what" in
+        stop)
+            log "Stopped $name: $why"
+            stops=${stops:+$stops|}$hash ;;
+        start)
+            log "Started $name again: it fits now"
+            starts=${starts:+$starts|}$hash ;;
+        status)
+            status "$name" "$hash" ;;
+    esac
+done <<EOF
+$plan
+EOF
+[ $DRY = 1 ] && exit 0
+if [ -n "$stops" ]; then
+    if ! { qb_act stop "$stops" && qb torrents/addTags --data-urlencode "hashes=$stops" --data-urlencode "tags=$TAG"; }; then
+        warn "qBittorrent didn't take the stop or the tag ($QB_CODE)"
+    fi
+fi
+if [ -n "$starts" ]; then
+    if ! { qb torrents/removeTags --data-urlencode "hashes=$starts" --data-urlencode "tags=$TAG" && qb_act start "$starts"; }; then
+        warn "qBittorrent didn't take the start ($QB_CODE)"
+    fi
+fi
+exit 0

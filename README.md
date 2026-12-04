@@ -63,6 +63,9 @@ runs on its own. Check the [requirements](#requirements) first, or follow the
   </tr>
 </table>
 
+Also `download-staging`: with the media folder on an external drive, downloads in progress go to
+this Mac's own disk and each finished one is moved to the drive.
+
 ## What the kit does for you
 
 - **Installs everything:** containers in OrbStack, native apps (Plex, Jellyfin, Glances, Ollama)
@@ -70,6 +73,8 @@ runs on its own. Check the [requirements](#requirements) first, or follow the
 - **Connects the apps to each other:** qBittorrent behind the VPN with port forwarding,
   Sonarr/Radarr to qBittorrent and Prowlarr, FlareSolverr to Prowlarr, Seerr to Sonarr/Radarr,
   library rescans in Plex/Jellyfin, a Homarr tile and widget for each app.
+- **Keeps downloads from filling a disk:** every minute, downloads that wouldn't fit wait
+  (stopped and tagged `waiting-for-space` in qBittorrent) and start again once there's room.
 - **Makes the logins:** strong passwords for each app, generated on this Mac. `show-logins` lists
   them.
 - **Remote access:** each app group gets its own Tailscale address. Only what's meant to be public

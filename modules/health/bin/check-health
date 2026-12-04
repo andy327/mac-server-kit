@@ -761,6 +761,16 @@ qbit_api() {        # path [wget args]: qBittorrent's API from inside Gluetun (l
 }
 # Its listen_port as it says it, negative too (a corrupted setting has shown up as -1260136216)
 qbit_listen_port() { qbit_api app/preferences | grep -o '"listen_port": *-\{0,1\}[0-9]*' | grep -o -- '-\{0,1\}[0-9]*$'; }
+# The download guard's last run (guard-download-space, every minute): downloads it holds back for
+# want of space. Only information: the disks' own space checks say when one is getting full.
+check_download_space() {
+    local f=$SERVER/logs/download-space.status t n text
+    [ -f "$f" ] || return 0
+    IFS="$(printf '\t')" read -r t n text <"$f" || return 0
+    [[ $t =~ ^[0-9]+$ ]] && [ $((NOW - t)) -lt 600 ] || return 0
+    [[ $n =~ ^[1-9][0-9]*$ ]] || return 0
+    info "Downloads: $text"
+}
 check_port_sync() {
     grep -qx "VPN_PORT_FORWARDING='on'" "$SERVER/media-stack/.env" 2>/dev/null || return 0
     local g q out fwd changed since t listen now tok lbl
@@ -866,6 +876,7 @@ check_containers() {
     check_hardlinks
     check_shared_net
     check_port_sync
+    check_download_space
 
     local others=0
     for i in "${!C_N[@]}"; do
