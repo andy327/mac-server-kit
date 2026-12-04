@@ -63,9 +63,6 @@ runs on its own. Check the [requirements](#requirements) first, or follow the
   </tr>
 </table>
 
-Also `download-staging`: with the media folder on an external drive, downloads in progress go to
-this Mac's own disk and each finished one is moved to the drive.
-
 ## What the kit does for you
 
 - **Installs everything:** containers in OrbStack, native apps (Plex, Jellyfin, Glances, Ollama)

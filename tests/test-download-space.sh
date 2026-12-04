@@ -1,8 +1,7 @@
 # shellcheck shell=bash
 # The download guard (guard-download-space: which downloads fit on their disks, stopped and
-# started again with the waiting-for-space tag) and the download-staging module (STAGING_ROOT
-# mounted at /incomplete, qBittorrent's incomplete folder switched once, switched back by
-# ./kit disable). qBittorrent is fake-curl's; free space comes from a fake df.
+# started again with the waiting-for-space tag) and DOWNLOAD_STAGING (STAGING_ROOT mounted at
+# /incomplete, qBittorrent's incomplete folder switched once, switched back with it off). qBittorrent is fake-curl's; free space comes from a fake df.
 
 GB=1000000000
 
@@ -164,13 +163,13 @@ test_keep_free_values() {
     assert_eq 50G "$(normalize_value space '50 g')"
 }
 
-# ---------------------------------------------------------------- download-staging
+# ---------------------------------------------------------------- DOWNLOAD_STAGING
 
 secrets_src() {
     S=$TEST_TMP/secrets-src.conf
     printf '%s\n' "WIREGUARD_PRIVATE_KEY=\"$FAKE_WG\"" "TS_AUTHKEY=\"$FAKE_TSKEY\"" >"$S"
 }
-install_with() {    # modules [answer lines...]
+install_with() {    # modules [answer lines...]: a first install
     secrets_src
     printf 'MODULES=%s\n' "$1" >"$TEST_TMP/answers-src.conf"
     shift
@@ -182,14 +181,14 @@ prefs() { cat "$FAKE_CURL_DIR/qb-prefs"; }
 plist() { printf '%s/Library/LaunchAgents/io.github.andy327.mac-server-kit.%s.plist' "$HOME" "$1"; }
 
 test_download_staging_mounts_the_folder_and_switches_qbittorrent_once() {
-    install_with download-staging
+    install_with '' DOWNLOAD_STAGING=on
     local rt=$KIT_SERVER_DIR/kit/runtime.conf real
     real=$(cd "$HOME" && pwd -P)/server/incomplete
     [ -d "$real" ] || fail "no staging folder"
     # A test's folders are all on one disk, which the seed hook points out
     assert_contains "$OUT" 'is on the same disk as MEDIA_ROOT'
     grep -qxF "STAGING_REAL='$real'" "$KIT_SERVER_DIR/media-stack/.env" || fail "no STAGING_REAL in .env"
-    grep -q 'target: /incomplete' "$KIT_SERVER_DIR"/media-stack/compose.d/*-download-staging.yml || fail "no mount in compose.d"
+    grep -q 'target: /incomplete' "$KIT_SERVER_DIR"/media-stack/compose.d/*-media-stack.yml || fail "no mount in compose.d"
     assert_contains "$(cat "$rt")" "DOWNLOAD_STAGING_DIR='$real'"
     assert_contains "$(cat "$rt")" "DOWNLOAD_STAGING_KEEP='15%'"
     assert_contains "$(cat "$rt")" "DOWNLOAD_MEDIA_KEEP='50G'"
@@ -210,23 +209,28 @@ test_an_incomplete_folder_of_ones_own_is_left_alone() {
     mkdir -p "$FAKE_CURL_DIR"
     echo '{"save_path":"/data/Downloads/complete","temp_path":"/data/elsewhere","temp_path_enabled":true}' >"$FAKE_CURL_DIR/qb-prefs"
     echo '{}' >"$FAKE_CURL_DIR/qb-cats"; echo '[]' >"$FAKE_CURL_DIR/qb-torrents"
-    install_with download-staging
+    install_with '' DOWNLOAD_STAGING=on
     assert_contains "$OUT" 'qBittorrent: keeps downloads in progress in /data/elsewhere (its own setting), left as it is'
     [ ! -f "$QB/kit-staging" ] || fail "marked though the folder is someone's own"
 }
 
-test_disable_points_downloads_left_at_the_media_folder() {
-    install_with download-staging
+test_turned_off_it_points_downloads_left_at_the_media_folder() {
+    install_with '' DOWNLOAD_STAGING=on
     echo '[{"hash":"aa","name":"Half","state":"downloading","progress":0.5,"amount_left":5,"size":10,"download_path":"/incomplete","tags":""},{"hash":"bb","name":"Done","state":"stoppedUP","progress":1,"amount_left":0,"size":10,"download_path":"/incomplete","tags":""}]' >"$FAKE_CURL_DIR/qb-torrents"
     local out
-    out=$(kit disable download-staging 2>&1) || fail "disable failed: $out"
-    assert_contains "$out" 'qBittorrent: downloads in progress in the media folder again (download-staging is off)'
+    sed -i '' 's/^DOWNLOAD_STAGING=on$/DOWNLOAD_STAGING=off/' "$KIT_SERVER_DIR/answers.conf"
+    out=$(kit install 2>&1) || fail "install failed: $out"
+    assert_contains "$out" 'qBittorrent: downloads in progress in the media folder again (DOWNLOAD_STAGING is off)'
     assert_contains "$(prefs)" '"temp_path":"/data/Downloads/incomplete"'
     assert_contains "$out" 'qBittorrent: 1 downloads were in progress in ~/server/incomplete; they start over in the media folder'
     assert_eq 'setDownloadPath aa /data/Downloads/incomplete' "$(cat "$FAKE_CURL_DIR/qb-calls")"
     assert_contains "$(cat "$FAKE_CURL_DIR/qb-rechecks")" aa
     [ ! -f "$QB/kit-staging" ] || fail "the mark stayed"
-    [ ! -e "$(printf '%s\n' "$KIT_SERVER_DIR"/media-stack/compose.d/*-download-staging.yml | head -1)" ] || fail "the mount stayed"
+    # /incomplete is the media folder's own again
+    grep -qxF "STAGING_REAL='$(cd "$HOME" && pwd -P)/Media/Downloads/incomplete'" "$KIT_SERVER_DIR/media-stack/.env" || fail "STAGING_REAL isn't the media folder's"
+    # Nothing to say on the next run
+    out=$(kit install 2>&1) || fail "install failed: $out"
+    assert_not_contains "$out" 'downloads in progress'
     assert_not_contains "$(cat "$KIT_SERVER_DIR/kit/runtime.conf")" DOWNLOAD_STAGING_DIR
     # The guard stays, for the media folder alone
     [ -f "$(plist download-space)" ] || fail "the guard's job went"
@@ -235,6 +239,10 @@ test_disable_points_downloads_left_at_the_media_folder() {
 test_the_guard_off_starts_what_it_held_back() {
     install_with ''
     [ -f "$(plist download-space)" ] || fail "no download-space job by default"
+    # Downloads in progress stay in the media folder by default, and nothing is said about it
+    assert_contains "$(prefs)" '"temp_path":"/data/Downloads/incomplete"'
+    assert_not_contains "$OUT" 'downloads in progress'
+    assert_not_contains "$(cat "$KIT_SERVER_DIR/kit/runtime.conf")" DOWNLOAD_STAGING_DIR
     echo '[{"hash":"aa","name":"Held","state":"stoppedDL","progress":0,"amount_left":5,"size":5,"tags":"waiting-for-space"},{"hash":"bb","name":"Mine","state":"stoppedDL","progress":0,"amount_left":5,"size":5,"tags":""}]' >"$FAKE_CURL_DIR/qb-torrents"
     printf 'DOWNLOAD_GUARD=off\n' >>"$KIT_SERVER_DIR/answers.conf"
     local out

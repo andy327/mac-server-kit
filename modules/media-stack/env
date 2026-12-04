@@ -7,6 +7,10 @@ TIMEZONE|${TIMEZONE}|
 PUID|${KIT_PUID}|
 PGID|${KIT_PGID}|
 MEDIA_REAL|${KIT_REAL_MEDIA_ROOT}|
+# qBittorrent's /incomplete: on this Mac's disk with DOWNLOAD_STAGING=on; otherwise unused, so the
+# media folder's own (qBittorrent then writes to /data/Downloads/incomplete)
+STAGING_REAL|${KIT_REAL_STAGING_ROOT}|DOWNLOAD_STAGING=on
+STAGING_REAL|${KIT_REAL_MEDIA_ROOT}/Downloads/incomplete|DOWNLOAD_STAGING!=on
 APPDATA|${KIT_APPDATA}|
 MEDIA_SUBNET|${MEDIA_SUBNET}|
 VPN_SERVICE_PROVIDER|${VPN_PROVIDER}|

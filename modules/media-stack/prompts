@@ -8,6 +8,9 @@ answers|VPN_COUNTRIES|United States|countries||
 answers|MEDIA_SUBNET|172.31.97.0/24|subnet24||
 answers|DOWNLOAD_GUARD|on|choice:on,off||
 answers|MEDIA_KEEP_FREE|50G|space||
+answers|DOWNLOAD_STAGING|off|choice:off,on||
+answers|STAGING_ROOT|~/server/incomplete|dir||
+answers|STAGING_KEEP_FREE|15%|space||
 secrets|WIREGUARD_PRIVATE_KEY||wgkey|WireGuard private key from your VPN provider|
 secrets|TS_AUTHKEY||tskey|Tailscale auth key|
 gen|GLUETUN_CONTROL_API_KEY|hex24||||

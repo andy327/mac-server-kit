@@ -98,14 +98,23 @@ ntfy_url() {        # topic or URL -> the URL to post to
 }
 
 # The folders a project's containers mount from its env lines that use ${KIT_REAL_<answer>}
-# (MEDIA_ROOT for the media stack, GAMES_ROOT for RomM), with symlinks followed: one per line
+# (MEDIA_ROOT for the media stack, GAMES_ROOT for RomM, STAGING_ROOT with DOWNLOAD_STAGING=on),
+# with symlinks followed: one per line. Only lines whose when-condition holds.
+# shellcheck disable=SC2094  # reads the env file on fd 3; only prints its name
 project_folders() { # project modules...
-    local p=$1 m f key
+    local p=$1 m f key val when keys
     shift
+    # shellcheck disable=SC2034  # when_ok reads WHEN_PROJECT
+    WHEN_PROJECT=$p
     for m in "$@"; do
         f=$(module_project_file "$m" "$p" env) || continue
-        # shellcheck disable=SC2013  # answer names, one word each
-        for key in $(grep -o 'KIT_REAL_[A-Z0-9_]*' "$f" | sed 's/^KIT_REAL_//' | sort -u); do
+        keys=$(while IFS='|' read -r key val when <&3; do
+            # (no case statement: bash 3.2 can't parse one inside $(...))
+            [ -n "$key" ] && [ "${key#\#}" = "$key" ] || continue
+            when_ok "$when" || continue
+            printf '%s\n' "$val" | grep -o 'KIT_REAL_[A-Z0-9_]*' | sed 's/^KIT_REAL_//'
+        done 3<"$f" | sort -u)
+        for key in $keys; do
             resolve_path "$(answer "$key")"
             printf '\n'
         done

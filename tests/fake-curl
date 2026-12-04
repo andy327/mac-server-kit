@@ -520,7 +520,7 @@ case "$url" in *:8080/api/v2/*)
             sed -i '' "s|\"hash\":\"$(form hashes)\",\\(\"name\":\"[^\"]*\"\\),\"save_path\":\"[^\"]*\"|\"hash\":\"$(form hashes)\",\\1,\"save_path\":\"$(form location)\"|" "$qt"
             answer 200 '' ;;
         'POST /api/v2/torrents/recheck') form hashes >>"$dir/qb-rechecks"; echo >>"$dir/qb-rechecks"; answer 200 '' ;;
-        # The download guard's and download-staging's calls, one "call hashes tags/path" line each
+        # The download guard's and DOWNLOAD_STAGING's calls, one "call hashes tags/path" line each
         # in qb-calls (FAKE_QB_V4=1: qBittorrent 4, with pause/resume in place of stop/start)
         'POST /api/v2/torrents/stop'|'POST /api/v2/torrents/start')
             [ "${FAKE_QB_V4:-0}" = 1 ] && answer 404 ''

@@ -4,8 +4,7 @@
 #
 # Layout rules (a test enforces them; the kit reads images without a YAML parser):
 #   services at two spaces, keys at four; one "    image: repo:tag" line per service, with no
-#   digest and no variables. Pins (tag@digest) come from images.lock via zz-images.yml. A service
-#   with no image line adds to one another module defines (download-staging's qbittorrent mount).
+#   digest and no variables. Pins (tag@digest) come from images.lock via zz-images.yml.
 # Every port listens on 127.0.0.1 only: the Mac itself. Other devices reach the apps through the
 # two Tailscale nodes at the end, whose serve.json the kit generates from this module's serve file.
 
@@ -65,6 +64,14 @@ services:
       - type: bind
         source: ${MEDIA_REAL:?run ./kit install}
         target: /data
+        bind:
+          create_host_path: false
+      # Downloads in progress with DOWNLOAD_STAGING=on: STAGING_ROOT, on this Mac's own disk,
+      # moved to /data/Downloads/complete when finished (a copy across disks, once; imports are
+      # still hardlinks). With it off, the media folder's own Downloads/incomplete, unused.
+      - type: bind
+        source: ${STAGING_REAL:?run ./kit install}
+        target: /incomplete
         bind:
           create_host_path: false
     # The apps' health checks give a first start 3 minutes (checked every 5 seconds until the

@@ -3,8 +3,8 @@
 # a download that runs out stops with an error and stays stopped. This counts what each download
 # in progress still has to write to each disk, and stops the ones that wouldn't fit:
 #   - the media folder's disk (DOWNLOAD_MEDIA_DIR) gets each download's whole size when it's
-#     moved there from STAGING_ROOT (download-staging), else what it still has to download
-#   - this Mac's disk (DOWNLOAD_STAGING_DIR, with download-staging) gets what's left to download
+#     moved there from STAGING_ROOT (DOWNLOAD_STAGING=on), else what it still has to download
+#   - this Mac's disk (DOWNLOAD_STAGING_DIR, with DOWNLOAD_STAGING=on) gets what's left to download
 # keeping DOWNLOAD_MEDIA_KEEP / DOWNLOAD_STAGING_KEEP free (50G, or 15% of the disk). Downloads
 # are taken in qBittorrent's queue order, up to its Maximum active downloads; one that doesn't
 # fit is stopped and tagged waiting-for-space, and the next ones that do fit go ahead. A download
@@ -26,14 +26,14 @@ case "${1:-}" in -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0
 DRY=0
 [ "${1:-}" = -n ] && DRY=1
 
-# Filled in by runtime.conf (the media stack's and download-staging's runtime files)
+# Filled in by runtime.conf (the media stack's runtime file)
 DOWNLOAD_MEDIA_DIR=${DOWNLOAD_MEDIA_DIR:-}
 DOWNLOAD_MEDIA_KEEP=${DOWNLOAD_MEDIA_KEEP:-50G}
 DOWNLOAD_STAGING_DIR=${DOWNLOAD_STAGING_DIR:-}
 DOWNLOAD_STAGING_KEEP=${DOWNLOAD_STAGING_KEEP:-15%}
 
 TAG=waiting-for-space
-STAGED=/incomplete          # download-staging's folder inside qBittorrent's container
+STAGED=/incomplete          # STAGING_ROOT inside qBittorrent's container
 QBURL=${QB_URL:-http://127.0.0.1:8080}
 STATUS=$SERVER/logs/download-space.status
 [ -n "$DOWNLOAD_MEDIA_DIR" ] || exit 0

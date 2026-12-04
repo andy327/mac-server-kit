@@ -89,6 +89,21 @@ seed_file "$QB/categories.json" 644 <<'EOF'
 }
 EOF
 
+# ---- Downloads in progress on this Mac's own disk (DOWNLOAD_STAGING=on): STAGING_ROOT, mounted
+# at /incomplete, made before the stack starts (the mount is never made by Docker). Meant for this
+# Mac's disk with the media folder on a drive; said when it isn't.
+if [ "$(answer DOWNLOAD_STAGING)" = on ]; then
+    staging=$(media_folder STAGING_ROOT) || exit 1     # it said why
+    media=$(resolve_path "$(answer MEDIA_ROOT)")
+    if [ -n "$(volume_of "$staging")" ]; then
+        warn "STAGING_ROOT ($(tilde "$staging")) is on a drive, not this Mac's own disk; downloads in progress go there anyway. Change STAGING_ROOT in $(shown "$ANSWERS") for this Mac's disk"
+    elif [ -d "$staging" ] && [ -d "$media" ] && [ "$(stat -f %d "$staging")" = "$(stat -f %d "$media")" ]; then
+        warn "STAGING_ROOT ($(tilde "$staging")) is on the same disk as MEDIA_ROOT, so each finished download is copied once more for nothing. DOWNLOAD_STAGING=on is for a media folder on a drive"
+    else
+        ok "Downloads in progress: $(media_folder_label STAGING_ROOT "$staging")"
+    fi
+fi
+
 # ---- Bazarr: its own API key, and its connections to Sonarr and Radarr. Values are quoted,
 # though Bazarr still reads anything that looks like a number as one (hence the apikey format).
 seed_file "$A/bazarr/config/config.yaml" 600 <<EOF
