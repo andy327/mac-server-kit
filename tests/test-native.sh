@@ -151,7 +151,7 @@ test_native_apps_get_always_running_jobs() {
     rc=$(cat "$KIT_SERVER_DIR/kit/runtime.conf")
     assert_contains "$rc" "NATIVE_MODULES='plex glances"
     assert_contains "$rc" "'Plex|32400|/identity|fail|job:plex|$KIT_SERVER_DIR/logs/plex.log'"
-    assert_contains "$rc" "'Glances|61208|/api/4/status|warn|job:glances|$KIT_SERVER_DIR/logs/glances.log'"
+    assert_contains "$rc" "'Glances|61208|/status|warn|job:glances|$KIT_SERVER_DIR/logs/glances.log'"
 }
 
 test_switching_the_media_server_away_from_plex_removes_its_job() {
@@ -292,7 +292,9 @@ test_update_all_updates_glances_too() {
 test_the_mac_host_info_widget_follows_the_busiest_interface() {
     local t; t=$(cat "$TEST_ROOT/modules/glances/homarr-widget.jsx")
     assert_not_contains "$t" 'en0_bytes'                         # not tied to Wi-Fi any more
-    assert_contains "$t" 'bytes_all_gauge'
+    assert_contains "$t" 'bytes_recv_cumul'                      # Glances 5's traffic counters
+    assert_contains "$t" 'network?.data'                         # Glances 5: lists in {data: [...]}
+    assert_not_contains "$(cat "$TEST_ROOT/modules/glances/homarr-widget.json")" '/api/4'
     # Homarr's template language: one-expression callbacks, no const or Object.keys
     assert_not_contains "$t" 'const '
     assert_not_contains "$t" 'Object.'
@@ -335,6 +337,9 @@ test_glances_gets_a_config_with_its_disks() {
     out=$(kit install --secrets "$S" 2>&1) || fail "install failed: $out"
     assert_contains "$out" 'Glances: reports /System/Volumes/Data'
     assert_eq 'show=/System/Volumes/Data' "$(grep '^show=' "$c")"
+    # Glances 5 answers only the Host headers it's told about (Homarr's comes from glances-proxy)
+    assert_eq 'webui_allowed_hosts=glances-proxy,localhost,127.0.0.1' "$(grep '^webui_allowed_hosts=' "$c")"
+    assert_eq 'history_size=120' "$(grep '^history_size=' "$c")"
     # shellcheck disable=SC2016  # the script's own text
     assert_contains "$(cat "$KIT_SERVER_DIR/bin/run-glances")" '-C "$SERVER/kit/glances.conf"'
     printf 'GLANCES_DISKS=/System/Volumes/Data, /Volumes/Big Drive\n' >>"$KIT_SERVER_DIR/answers.conf"

@@ -4,10 +4,12 @@
   <Group justify="space-between" wrap="nowrap" align="center">
     <Stack gap={0}>
       <Text size="sm" fw={600}>{data.all?.system?.hostname ?? "…"}</Text>
-      <Text size="xs" c="dimmed">up {data.all?.uptime ?? "…"}</Text>
+      {[data.all?.uptime?.seconds].map((s) => (
+        <Text key="up" size="xs" c="dimmed">{"up " + (s == null ? "…" : s >= 86400 ? (s - (s % 86400)) / 86400 + "d " + ((s % 86400) - (s % 3600)) / 3600 + "h" : (s - (s % 3600)) / 3600 + "h " + ((s % 3600) - (s % 60)) / 60 + "m")}</Text>
+      ))}
       <Text size="xs" c="dimmed">{`${data.all?.processcount?.total ?? "…"} processes`}</Text>
       <Text size="xs" c="dimmed">{data.all?.system?.hr_name ?? ""}</Text>
-      {(data.all?.fs ?? [])
+      {(data.all?.fs?.data ?? [])
         .filter((f) => f.mnt_point === "/System/Volumes/Data" || (f.mnt_point ?? "").startsWith("/Volumes/"))
         .map((vol, i, all) => (
           <Text key={vol.mnt_point} size="xs" c="dimmed">
@@ -28,7 +30,7 @@
           label={<Text size="xs" ta="center">{data.all?.quicklook ? `${data.all.quicklook.mem.toFixed(0)}%` : "…"}</Text>} />
         <Text size="xs" c="dimmed">MEM</Text>
       </Stack>
-      {(data.all?.fs ?? [])
+      {(data.all?.fs?.data ?? [])
         .filter((f) => f.mnt_point === "/System/Volumes/Data" || (f.mnt_point ?? "").startsWith("/Volumes/"))
         .map((vol, i, all) => (
           <Stack key={vol.mnt_point} gap={0} align="center">
@@ -43,26 +45,26 @@
 
   <Text size="xs" c="dimmed">{`CPU ${data.all?.quicklook?.cpu ?? "…"}%`}</Text>
   <Sparkline h={56} curveType="monotone" fillOpacity={0.3} color="blue"
-    data={(data.cpu_hist?.user ?? []).map((p, i) => p[1] + (data.cpu_hist.system?.[i]?.[1] ?? 0))} />
+    data={data.cpu_hist?.series?.total ?? []} />
 
   <Text size="xs" c="dimmed">{`MEM ${data.all?.quicklook?.mem ?? "…"}%`}</Text>
   <Sparkline h={56} curveType="monotone" fillOpacity={0.3} color="red"
-    data={(data.mem_hist?.percent ?? []).map((p) => p[1])} />
+    data={data.mem_hist?.series?.percent ?? []} />
 
-  {[(data.all?.network ?? [])
+  {[(data.all?.network?.data ?? [])
       .filter((n) => (n.interface_name ?? "").startsWith("en"))
-      .sort((a, b) => (b.bytes_all_gauge ?? 0) - (a.bytes_all_gauge ?? 0))
+      .sort((a, b) => (b.bytes_recv_cumul ?? 0) + (b.bytes_sent_cumul ?? 0) - (a.bytes_recv_cumul ?? 0) - (a.bytes_sent_cumul ?? 0))
       .map((n) => n.interface_name)
       .concat(["en0"])
       .at(0)].map((nic) => (
     <SimpleGrid key={nic} cols={2} spacing="xs">
       {[{ dir: "recv", arrow: "↓" }, { dir: "sent", arrow: "↑" }].flatMap((d) =>
-        [(data.net_hist ?? {})[nic + "_bytes_" + d.dir + "_rate_per_sec"] ?? []].map((h) => (
+        [data.net_hist?.series?.["bytes_" + d.dir]?.[nic] ?? []].map((h) => (
           <Stack key={d.dir} gap={2}>
             <Text size="xs" c="dimmed">
-              {h.length ? `${d.arrow} ${(h[h.length - 1][1] / 1024).toFixed(1)} KB/s (${nic})` : `${d.arrow} …`}
+              {h.length ? `${d.arrow} ${(h[h.length - 1] / 1024).toFixed(1)} KB/s (${nic})` : `${d.arrow} …`}
             </Text>
-            <Sparkline h={54} curveType="monotone" fillOpacity={0.3} color="yellow" data={h.map((p) => p[1])} />
+            <Sparkline h={54} curveType="monotone" fillOpacity={0.3} color="yellow" data={h} />
           </Stack>
         )))}
     </SimpleGrid>
