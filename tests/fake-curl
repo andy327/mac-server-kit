@@ -232,7 +232,9 @@ case "$url" in *:3040/*)
 esac
 
 # RomM (port 3050): its admin in romm-admin (its password), made by POST /api/users while there's
-# none; /api/users/me and /api/stats with basic auth. FAKE_ROMM_OTHER_ADMIN=1: someone else made
+# none; /api/users/me and /api/stats with basic auth, /api/stats also with a token POST
+# /api/client-tokens made (romm-tokens; the requests in romm-token-requests). FAKE_ROMM_OPEN_STATS=1:
+# /api/stats without a sign-in, as before RomM 5.5. FAKE_ROMM_OTHER_ADMIN=1: someone else made
 # the admin. FAKE_ROMM_ROMS=<n>: the games it has (default 0).
 case "$url" in *:3050/*)
     ra=$dir/romm-admin
@@ -251,9 +253,23 @@ case "$url" in *:3050/*)
             [ -f "$ra" ] && [ "$given" = "admin:$(cat "$ra")" ] || answer 401 '{"detail":"Invalid credentials"}'
             answer 200 '{"id":1,"username":"admin","role":"admin"}' ;;
         'GET /api/stats')
+            stats="{\"PLATFORMS\":1,\"ROMS\":${FAKE_ROMM_ROMS:-0},\"SAVES\":0,\"STATES\":0,\"SCREENSHOTS\":0,\"TOTAL_FILESIZE_BYTES\":0}"
+            [ "${FAKE_ROMM_OPEN_STATS:-0}" = 1 ] && answer 200 "$stats"
+            case "$auth" in "Bearer "?*)
+                grep -qxF "${auth#Bearer }" "$dir/romm-tokens" 2>/dev/null && answer 200 "$stats"
+                answer 401 '{"detail":"Invalid token"}' ;;
+            esac
             given=$(printf '%s' "${auth#Basic }" | base64 -D 2>/dev/null)
-            [ -f "$ra" ] && [ "$given" = "admin:$(cat "$ra")" ] || answer 401 '{"detail":"Invalid credentials"}'
-            answer 200 "{\"PLATFORMS\":1,\"ROMS\":${FAKE_ROMM_ROMS:-0},\"SAVES\":0,\"STATES\":0,\"SCREENSHOTS\":0,\"TOTAL_FILESIZE_BYTES\":0}" ;;
+            [ -f "$ra" ] && [ "$given" = "admin:$(cat "$ra")" ] || answer 401 '{"detail":"Not authenticated"}'
+            answer 200 "$stats" ;;
+        'POST /api/client-tokens')
+            given=$(printf '%s' "${auth#Basic }" | base64 -D 2>/dev/null)
+            [ -f "$ra" ] && [ "$given" = "admin:$(cat "$ra")" ] || answer 401 '{"detail":"Not authenticated"}'
+            printf '%s\n' "$data" >>"$dir/romm-token-requests"
+            n=$(($(wc -l <"$dir/romm-token-requests")))
+            tok=rmm_fake${n}0123456789abcdef
+            echo "$tok" >>"$dir/romm-tokens"
+            answer 201 "{\"id\":$n,\"name\":\"Homarr\",\"scopes\":[\"roms.read\"],\"raw_token\":\"$tok\"}" ;;
     esac ;;
 esac
 

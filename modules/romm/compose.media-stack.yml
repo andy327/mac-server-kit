@@ -1,9 +1,51 @@
 # RomM is its own compose project; romm-proxy relays it into the media stack's network as
 # romm-proxy:3050, for Homarr's tile and widget (Homarr rejects host.docker.internal's address,
-# as with glances-proxy).
+# as with glances-proxy). Since RomM 5.5, /api/stats wants a token with roms.read, which
+# Homarr's RomM integration can't send (it has no key field), so romm-proxy adds the one the kit
+# made for it (ROMM_STATS_TOKEN). It passes only /api/stats and /api/heartbeat; everything else
+# is 404, so the token reads nothing more through it. ($$ is a literal $ for nginx; the nginx
+# image fills ${ROMM_STATS_TOKEN} in from its environment when it starts.)
 services:
   romm-proxy:
-    image: alpine/socat:latest
+    image: nginx:stable-alpine
     container_name: romm-proxy
-    command: TCP-LISTEN:3050,fork,reuseaddr TCP:host.docker.internal:3050
+    environment:
+      - ROMM_STATS_TOKEN=${ROMM_STATS_TOKEN:-}
+    configs:
+      - source: romm-proxy-nginx
+        target: /etc/nginx/templates/default.conf.template
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3050/healthz || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
     restart: unless-stopped
+
+configs:
+  romm-proxy-nginx:
+    content: |
+      server {
+          listen 3050;
+          server_tokens off;
+
+          location = /healthz {
+              access_log off;
+              return 200 "ok\n";
+          }
+
+          location = /api/heartbeat {
+              proxy_pass http://host.docker.internal:3050;
+              proxy_set_header Authorization "";
+          }
+
+          location = /api/stats {
+              proxy_pass http://host.docker.internal:3050;
+              proxy_set_header Authorization "Bearer $${ROMM_STATS_TOKEN}";
+          }
+
+          location / {
+              return 404;
+          }
+      }

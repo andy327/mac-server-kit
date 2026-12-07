@@ -75,6 +75,41 @@ test_the_kit_makes_romms_admin_and_then_serves_it() {
     assert_not_contains "$out" 'RomM: made'
 }
 
+# Since RomM 5.5, /api/stats wants a token with roms.read, which Homarr's RomM integration can't
+# send: the kit makes one, and romm-proxy adds it (only to /api/stats)
+test_homarrs_romm_stats_go_through_a_token_romm_proxy_adds() {
+    install_with
+    local tok; tok=$(gen ROMM_STATS_TOKEN)
+    [ -n "$tok" ] || fail "no ROMM_STATS_TOKEN"
+    assert_eq "$tok" "$(tail -n 1 "$FAKE_CURL_DIR/romm-tokens")"
+    assert_contains "$(cat "$FAKE_CURL_DIR/romm-token-requests")" '"scopes":["roms.read"]'
+    assert_contains "$OUT" "RomM: a stats token (roms.read) for Homarr's widget"
+    assert_contains "$(cat "$KIT_SERVER_DIR/media-stack/.env")" "ROMM_STATS_TOKEN='$tok'"
+    local proxy; proxy=$(cat "$KIT_SERVER_DIR"/media-stack/compose.d/*-romm.yml)
+    # shellcheck disable=SC2016  # the compose file's own text
+    assert_contains "$proxy" 'ROMM_STATS_TOKEN=${ROMM_STATS_TOKEN:-}'
+    assert_contains "$proxy" 'location = /api/stats'
+    # Kept while RomM takes it
+    local out
+    out=$(kit install 2>&1) || fail "second install failed: $out"
+    assert_contains "$out" "RomM: a stats token for Homarr's widget (already set)"
+    assert_eq 1 "$(grep -c 'POST 127.0.0.1:3050/api/client-tokens' "$FAKE_CURL_LOG")"
+    # Made again when RomM no longer takes it (its database started over, say)
+    : >"$FAKE_CURL_DIR/romm-tokens"
+    out=$(kit install 2>&1) || fail "third install failed: $out"
+    assert_contains "$out" "RomM: a stats token (roms.read) for Homarr's widget"
+    [ "$(gen ROMM_STATS_TOKEN)" != "$tok" ] || fail "the token wasn't replaced"
+    assert_eq 1 "$(grep -c '^ROMM_STATS_TOKEN=' "$KIT_SERVER_DIR/kit/generated-secrets.conf")"
+    assert_contains "$(cat "$KIT_SERVER_DIR/media-stack/.env")" "ROMM_STATS_TOKEN='$(gen ROMM_STATS_TOKEN)'"
+}
+
+# A RomM older than 5.5 answers /api/stats without a sign-in: no token
+test_no_romm_stats_token_while_romm_needs_none() {
+    install_with -- FAKE_ROMM_OPEN_STATS=1
+    assert_eq '' "$(gen ROMM_STATS_TOKEN)"
+    assert_eq 0 "$(grep -c 'POST 127.0.0.1:3050/api/client-tokens' "$FAKE_CURL_LOG")"
+}
+
 test_views_from_another_setups_database_run_as_romm() {
     install_with
     assert_not_contains "$OUT" 'RomM: its views'

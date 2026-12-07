@@ -80,6 +80,41 @@ if [ -f "$mark" ] && API_KEY_HEADER=Authorization api_call GET "$RM/api/stats" "
     if [ "${roms:-0}" -gt 0 ]; then todo_mark romm-games yes; else todo_mark romm-games no; fi
 fi
 
+# Homarr's Statistics widget reads /api/stats through romm-proxy, with no key (its RomM
+# integration has no key field). Since RomM 5.5 that wants a token with roms.read, so the kit
+# makes one as admin (a client token, roms.read only), keeps it as ROMM_STATS_TOKEN in
+# generated-secrets.conf, and restarts romm-proxy with it (it adds the token; see
+# compose.media-stack.yml). Made again when RomM no longer takes it (its database started over,
+# or the token deleted in RomM). Not needed while RomM answers /api/stats without a sign-in.
+rm_stats_token() {
+    local tok
+    [ -f "$mark" ] || return 0
+    # (An empty Authorization header is one curl doesn't send)
+    API_KEY_HEADER=Authorization api_call GET "$RM/api/stats" '' && return 0
+    tok=$(secret ROMM_STATS_TOKEN || true)
+    if [ -n "$tok" ] && API_KEY_HEADER=Authorization api_call GET "$RM/api/stats" "Bearer $tok"; then
+        note "RomM: a stats token for Homarr's widget (already set)"
+        return 0
+    fi
+    if in_plan; then
+        ok "RomM: make a stats token (roms.read) for Homarr's widget, and restart romm-proxy with it"
+        return 0
+    fi
+    tok=''
+    if API_KEY_HEADER=Authorization api_call POST "$RM/api/client-tokens" "Basic $(printf 'admin:%s' "$pw" | base64 | tr -d '\n')" \
+        '{"name":"Homarr (made by mac-server-kit)","scopes":["roms.read"]}'; then
+        tok=$(printf '%s' "$API_BODY" | json_flat | sed -n 's/.*"raw_token":"\([^"]*\)".*/\1/p' | head -n 1)
+    fi
+    if [ -z "$tok" ]; then
+        rm_fail "couldn't make a token for Homarr's Statistics widget ($(api_error)), which then shows \"Refresh failed\" for RomM; run ./kit install again"
+        return 0
+    fi
+    kv_replace "$GEN_SECRETS" ROMM_STATS_TOKEN "\"$tok\""
+    ok "RomM: a stats token (roms.read) for Homarr's widget"
+    project_refresh media-stack || WIRE_WARNINGS=$((WIRE_WARNINGS + 1))
+}
+rm_stats_token
+
 if homarr_prepare; then
     href=$(ts_url romm 443)
     homarr_app RomM "Game library" romm "${href:-http://localhost:3050}" http://romm-proxy:3050/api/heartbeat \
