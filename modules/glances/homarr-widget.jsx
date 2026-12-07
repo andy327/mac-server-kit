@@ -20,14 +20,14 @@
     <Group gap="sm" wrap="nowrap">
       <Stack gap={0} align="center">
         <RingProgress size={70} thickness={6} roundCaps
-          sections={[{ value: data.all?.quicklook?.cpu ?? 0, color: "blue" }]}
-          label={<Text size="xs" ta="center">{data.all?.quicklook ? `${data.all.quicklook.cpu.toFixed(0)}%` : "…"}</Text>} />
+          sections={[{ value: data.all?.cpu?.total ?? 0, color: "blue" }]}
+          label={<Text size="xs" ta="center">{data.all?.cpu?.total != null ? `${data.all.cpu.total.toFixed(0)}%` : "…"}</Text>} />
         <Text size="xs" c="dimmed">CPU</Text>
       </Stack>
       <Stack gap={0} align="center">
         <RingProgress size={70} thickness={6} roundCaps
-          sections={[{ value: data.all?.quicklook?.mem ?? 0, color: "orange" }]}
-          label={<Text size="xs" ta="center">{data.all?.quicklook ? `${data.all.quicklook.mem.toFixed(0)}%` : "…"}</Text>} />
+          sections={[{ value: data.all?.mem?.percent ?? 0, color: "orange" }]}
+          label={<Text size="xs" ta="center">{data.all?.mem?.percent != null ? `${data.all.mem.percent.toFixed(0)}%` : "…"}</Text>} />
         <Text size="xs" c="dimmed">MEM</Text>
       </Stack>
       {(data.all?.fs?.data ?? [])
@@ -43,11 +43,11 @@
     </Group>
   </Group>
 
-  <Text size="xs" c="dimmed">{`CPU ${data.all?.quicklook?.cpu ?? "…"}%`}</Text>
+  <Text size="xs" c="dimmed">{`CPU ${data.all?.cpu?.total ?? "…"}%`}</Text>
   <Sparkline h={56} curveType="monotone" fillOpacity={0.3} color="blue"
     data={data.cpu_hist?.series?.total ?? []} />
 
-  <Text size="xs" c="dimmed">{`MEM ${data.all?.quicklook?.mem ?? "…"}%`}</Text>
+  <Text size="xs" c="dimmed">{`MEM ${data.all?.mem?.percent ?? "…"}%`}</Text>
   <Sparkline h={56} curveType="monotone" fillOpacity={0.3} color="red"
     data={data.mem_hist?.series?.percent ?? []} />
 
@@ -62,7 +62,7 @@
         [data.net_hist?.series?.["bytes_" + d.dir]?.[nic] ?? []].map((h) => (
           <Stack key={d.dir} gap={2}>
             <Text size="xs" c="dimmed">
-              {h.length ? `${d.arrow} ${(h[h.length - 1] / 1024).toFixed(1)} KB/s (${nic})` : `${d.arrow} …`}
+              {h.length ? `${d.arrow} ${h[h.length - 1] >= 1048576 ? (h[h.length - 1] / 1048576).toFixed(1) + " MB/s" : (h[h.length - 1] / 1024).toFixed(1) + " KB/s"} (${nic})` : `${d.arrow} …`}
             </Text>
             <Sparkline h={54} curveType="monotone" fillOpacity={0.3} color="yellow" data={h} />
           </Stack>

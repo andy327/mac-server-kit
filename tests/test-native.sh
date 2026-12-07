@@ -295,6 +295,11 @@ test_the_mac_host_info_widget_follows_the_busiest_interface() {
     assert_contains "$t" 'bytes_recv_cumul'                      # Glances 5's traffic counters
     assert_contains "$t" 'network?.data'                         # Glances 5: lists in {data: [...]}
     assert_not_contains "$(cat "$TEST_ROOT/modules/glances/homarr-widget.json")" '/api/4'
+    # CPU and memory from their own plugins: on some Macs psutil's cpu_freq() raises SystemError,
+    # which Glances 5's quicklook doesn't catch, so quicklook never reaches /all (cpu and mem do)
+    assert_not_contains "$t" 'quicklook'
+    assert_contains "$t" 'cpu?.total'
+    assert_contains "$t" 'mem?.percent'
     # Homarr's template language: one-expression callbacks, no const or Object.keys
     assert_not_contains "$t" 'const '
     assert_not_contains "$t" 'Object.'
