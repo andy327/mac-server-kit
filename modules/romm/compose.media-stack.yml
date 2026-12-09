@@ -2,9 +2,10 @@
 # romm-proxy:3050, for Homarr's tile and widget (Homarr rejects host.docker.internal's address,
 # as with glances-proxy). Since RomM 5.5, /api/stats wants a token with roms.read, which
 # Homarr's RomM integration can't send (it has no key field), so romm-proxy adds the one the kit
-# made for it (ROMM_STATS_TOKEN). It passes only /api/stats and /api/heartbeat; everything else
-# is 404, so the token reads nothing more through it. ($$ is a literal $ for nginx; the nginx
-# image fills ${ROMM_STATS_TOKEN} in from its environment when it starts.)
+# made for it (ROMM_STATS_TOKEN), on /api/stats only. Every other path passes through as it
+# came, with the caller's own Authorization header (custom Homarr widgets send their own RomM
+# token), so the kit's token reads nothing more through it. ($$ is a literal $ for nginx; the
+# nginx image fills ${ROMM_STATS_TOKEN} in from its environment when it starts.)
 services:
   romm-proxy:
     image: nginx:stable-alpine
@@ -35,17 +36,12 @@ configs:
               return 200 "ok\n";
           }
 
-          location = /api/heartbeat {
-              proxy_pass http://host.docker.internal:3050;
-              proxy_set_header Authorization "";
-          }
-
           location = /api/stats {
               proxy_pass http://host.docker.internal:3050;
               proxy_set_header Authorization "Bearer $${ROMM_STATS_TOKEN}";
           }
 
           location / {
-              return 404;
+              proxy_pass http://host.docker.internal:3050;
           }
       }
