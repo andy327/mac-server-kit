@@ -87,8 +87,12 @@ test_homarrs_romm_stats_go_through_a_token_romm_proxy_adds() {
     assert_contains "$(cat "$KIT_SERVER_DIR/media-stack/.env")" "ROMM_STATS_TOKEN='$tok'"
     local proxy; proxy=$(cat "$KIT_SERVER_DIR"/media-stack/compose.d/*-romm.yml)
     # shellcheck disable=SC2016  # the compose file's own text
-    assert_contains "$proxy" 'ROMM_STATS_TOKEN=${ROMM_STATS_TOKEN:-}'
+    assert_contains "$proxy" 'ROMM_STATS_TOKEN: ${ROMM_STATS_TOKEN:-}'
     assert_contains "$proxy" 'location = /api/stats'
+    # Other paths pass through (custom widgets send their own token), and the nginx config is an
+    # environment value, so a change to it changes Compose's hash and recreates the container
+    assert_not_contains "$proxy" 'return 404'
+    assert_eq 0 "$(printf '%s\n' "$proxy" | grep -c '^ *configs:')"
     # Kept while RomM takes it
     local out
     out=$(kit install 2>&1) || fail "second install failed: $out"

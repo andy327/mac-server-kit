@@ -4,17 +4,44 @@
 # Homarr's RomM integration can't send (it has no key field), so romm-proxy adds the one the kit
 # made for it (ROMM_STATS_TOKEN), on /api/stats only. Every other path passes through as it
 # came, with the caller's own Authorization header (custom Homarr widgets send their own RomM
-# token), so the kit's token reads nothing more through it. ($$ is a literal $ for nginx; the
-# nginx image fills ${ROMM_STATS_TOKEN} in from its environment when it starts.)
+# token), so the kit's token reads nothing more through it.
+#
+# The nginx config is an environment value, written out when the container starts, not a
+# Compose `configs:` entry: Compose leaves a config's content out of the service's hash, so a
+# changed config never recreated the container. ($$ is a literal $; the nginx image fills
+# ${ROMM_STATS_TOKEN} in from its environment, as the file is in its templates folder.)
 services:
   romm-proxy:
     image: nginx:stable-alpine
     container_name: romm-proxy
     environment:
-      - ROMM_STATS_TOKEN=${ROMM_STATS_TOKEN:-}
-    configs:
-      - source: romm-proxy-nginx
-        target: /etc/nginx/templates/default.conf.template
+      ROMM_STATS_TOKEN: ${ROMM_STATS_TOKEN:-}
+      NGINX_CONF: |
+        server {
+            listen 3050;
+            server_tokens off;
+
+            location = /healthz {
+                access_log off;
+                return 200 "ok\n";
+            }
+
+            location = /api/stats {
+                proxy_pass http://host.docker.internal:3050;
+                proxy_set_header Authorization "Bearer $${ROMM_STATS_TOKEN}";
+            }
+
+            location / {
+                proxy_pass http://host.docker.internal:3050;
+            }
+        }
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /etc/nginx/templates
+        printf '%s\n' "$$NGINX_CONF" >/etc/nginx/templates/default.conf.template
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3050/healthz || exit 1"]
       interval: 30s
@@ -23,25 +50,3 @@ services:
       start_period: 30s
       start_interval: 5s
     restart: unless-stopped
-
-configs:
-  romm-proxy-nginx:
-    content: |
-      server {
-          listen 3050;
-          server_tokens off;
-
-          location = /healthz {
-              access_log off;
-              return 200 "ok\n";
-          }
-
-          location = /api/stats {
-              proxy_pass http://host.docker.internal:3050;
-              proxy_set_header Authorization "Bearer $${ROMM_STATS_TOKEN}";
-          }
-
-          location / {
-              proxy_pass http://host.docker.internal:3050;
-          }
-      }

@@ -6,6 +6,11 @@
 # The dashboard node serves the same paths on the tailnet (see serve), which is what makes the
 # widget's download link work. The /health prefix is optional, so either way works.
 # Follows the layout rules in modules/media-stack/compose.yml.
+#
+# Only status.json, the incident zips and /healthz are served; everything else is 404. The nginx
+# config is an environment value, written out when the container starts, not a Compose
+# `configs:` entry: Compose leaves a config's content out of the service's hash, so a changed
+# config never recreated the container. ($$ is a literal $, not a Compose variable.)
 
 services:
   health-web:
@@ -13,9 +18,39 @@ services:
     container_name: health-web
     volumes:
       - ${HEALTH_WEB_DIR}:/data:ro
-    configs:
-      - source: health-web-nginx
-        target: /etc/nginx/conf.d/default.conf
+    environment:
+      NGINX_CONF: |
+        server {
+            listen 80;
+            server_tokens off;
+            root /data;
+
+            location = /healthz {
+                access_log off;
+                return 200 "ok\n";
+            }
+
+            location ~ ^(?:/health)?/status\.json$$ {
+                try_files /status.json =404;
+                add_header Cache-Control "no-store" always;
+            }
+
+            location ~ ^(?:/health)?/zips/([A-Za-z0-9_.+-]+\.zip)$$ {
+                try_files /zips/$$1 =404;
+                add_header Cache-Control "no-store" always;
+                add_header Content-Disposition "attachment; filename=\"$$1\"" always;
+            }
+
+            location / {
+                return 404;
+            }
+        }
+    command:
+      - sh
+      - -c
+      - |
+        printf '%s\n' "$$NGINX_CONF" >/etc/nginx/conf.d/default.conf
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
       interval: 30s
@@ -24,34 +59,3 @@ services:
       start_period: 30s
       start_interval: 5s
     restart: unless-stopped
-
-configs:
-  # Only status.json, the incident zips and /healthz are served; everything else is 404.
-  # ($$ is a literal $ for nginx, not a Compose variable.)
-  health-web-nginx:
-    content: |
-      server {
-          listen 80;
-          server_tokens off;
-          root /data;
-
-          location = /healthz {
-              access_log off;
-              return 200 "ok\n";
-          }
-
-          location ~ ^(?:/health)?/status\.json$$ {
-              try_files /status.json =404;
-              add_header Cache-Control "no-store" always;
-          }
-
-          location ~ ^(?:/health)?/zips/([A-Za-z0-9_.+-]+\.zip)$$ {
-              try_files /zips/$$1 =404;
-              add_header Cache-Control "no-store" always;
-              add_header Content-Disposition "attachment; filename=\"$$1\"" always;
-          }
-
-          location / {
-              return 404;
-          }
-      }
