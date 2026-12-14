@@ -237,6 +237,10 @@ services:
       # Homarr 2 takes its address from each request (localhost or the dashboard node), so no BASE_URL
       - SECRET_ENCRYPTION_KEY=${HOMARR_SECRET_ENCRYPTION_KEY:?run ./kit install}
       - TZ=${TIMEZONE}
+      # Homarr caches DNS answers itself, so a container recreated after Homarr started (by
+      # update-all, say) stayed at its old address for Homarr: refused, or another container's
+      # answer. Everything it reaches is on this Mac, so a lookup costs nothing.
+      - ENABLE_DNS_CACHING=false
     volumes:
       - ${APPDATA}/homarr:/appdata
     ports:
